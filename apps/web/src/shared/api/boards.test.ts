@@ -19,6 +19,7 @@ import {
   readBoard,
   renameBoard,
 } from "./boards";
+import { uploadBoardFile } from "./files";
 import { ApiRequestError } from "./http";
 
 const boardId = "0b8f2f6c-3f8e-4c41-9a5e-6a3f1c2d4e5f";
@@ -164,6 +165,34 @@ it("переименовывает доску JSON-запросом", async () =
     renameBoard(client, boardId, { title: "План" }),
   ).resolves.toMatchObject({
     title: "План",
+  });
+});
+
+it("загружает файл полем file и возвращает его адрес", async () => {
+  const file = new File(["png"], "Схема.png", { type: "image/png" });
+  server.use(
+    http.post(`*/api/boards/${boardId}/files`, async ({ request }) => {
+      const sent = (await request.formData()).get("file");
+      expect(sent).toBeInstanceOf(File);
+      expect((sent as File).name).toBe("Схема.png");
+      return HttpResponse.json(
+        {
+          id: "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+          boardId,
+          kind: "image",
+          mime: "image/png",
+          size: 3,
+          name: "Схема.png",
+          url: `/api/boards/${boardId}/files/9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d`,
+          createdAt: "2026-12-07T10:00:00.000Z",
+        },
+        { status: 201 },
+      );
+    }),
+  );
+
+  await expect(uploadBoardFile(boardId, file)).resolves.toMatchObject({
+    url: expect.stringContaining("/files/"),
   });
 });
 
