@@ -16,7 +16,6 @@ import { Separator } from "@/shared/ui/separator";
 import { Tooltip } from "@/shared/ui/tooltip";
 
 import { capKinds, connectorRoutes, lineDashes } from "../../config/connector";
-import { iconProps } from "../../config/icons";
 import type { LabeledOption } from "../../config/options";
 import {
   swapCaps,
@@ -50,7 +49,7 @@ export function ConnectorControls({
           className="text-foreground"
           onClick={() => board.selection.update(swapCaps)}
         >
-          <ArrowLeftRight {...iconProps} />
+          <ArrowLeftRight size={16} strokeWidth={2} />
         </IconButton>
       </Tooltip>
       <OptionMenu

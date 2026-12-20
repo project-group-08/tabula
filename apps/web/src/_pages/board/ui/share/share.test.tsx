@@ -35,25 +35,12 @@ describe("Share", () => {
     ).toBeInTheDocument();
   });
 
-  it("меняет доступ по ссылке", async () => {
+  it("не предлагает экспорт: он в шапке доски, кнопкой-иконкой", async () => {
     const user = setup();
     await user.click(screen.getByRole("button", { name: "Поделиться" }));
 
-    await user.click(
-      popover().getByRole("button", {
-        name: "Доступ по ссылке: могут смотреть",
-      }),
-    );
-    await user.click(
-      await screen.findByRole("menuitemradio", {
-        name: "Могут редактировать",
-      }),
-    );
-
     expect(
-      popover().getByRole("button", {
-        name: "Доступ по ссылке: могут редактировать",
-      }),
-    ).toBeInTheDocument();
+      popover().queryByRole("button", { name: /Экспорт/ }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -13,7 +13,6 @@ import { SelectionToolbar } from "@/shared/ui/selection-toolbar";
 import { Separator } from "@/shared/ui/separator";
 
 import { floatingToolbarOptions } from "../../config/board";
-import { iconProps } from "../../config/icons";
 import { groupingActions } from "../../config/selection";
 import {
   selectionBlocks,
@@ -87,7 +86,7 @@ function GroupingButton({ grouping }: { grouping: Grouping }) {
     <Button
       variant="ghost"
       size="small"
-      leadingIcon={<Icon {...iconProps} />}
+      leadingIcon={<Icon size={16} strokeWidth={2} />}
       onClick={() => board.selection[grouping]()}
     >
       {label}

@@ -5,7 +5,8 @@ export async function BoardPage({ params }: PageProps<"/b/[boardId]">) {
 
   return (
     <main className="h-dvh w-full">
-      <BoardClient key={boardId} />
+      {/* Другая доска — новый документ, присутствие и стор интерфейса. */}
+      <BoardClient key={boardId} boardId={boardId} />
     </main>
   );
 }

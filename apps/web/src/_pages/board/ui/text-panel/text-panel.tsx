@@ -30,7 +30,6 @@ import { Tooltip } from "@/shared/ui/tooltip";
 
 import { floatingToolbarOptions } from "../../config/board";
 import { unthemedTypes } from "../../config/element-types";
-import { iconProps } from "../../config/icons";
 import type { IconOption } from "../../config/options";
 import { fontSizes, textAligns, textStyles } from "../../config/text-format";
 import { ColorSwatch } from "../color-swatch/color-swatch";
@@ -75,7 +74,9 @@ const FormatControls = memo(function FormatControls({
       <FontSizeMenu
         size={format.fontSize}
         auto={format.autoSize}
-        canAutoSize={elementType !== undefined && elementType !== "text"}
+        // Движок знает, есть ли у текста своя рамка: у текста, который растёт по
+        // содержимому, «Авто» заполнять нечего, а у текстового блока с шириной — есть.
+        canAutoSize={format.canAutoSize}
         onChange={(size) => apply({ type: "fontSize", size })}
       />
       <Separator orientation="vertical" decorative />
@@ -212,7 +213,7 @@ function FormatButton<Value extends string>({
       className="size-[32px]"
       onClick={onClick}
     >
-      <Icon {...iconProps} />
+      <Icon size={16} strokeWidth={2} />
     </ToolButton>
   );
 }
