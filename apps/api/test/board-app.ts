@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Test } from "@nestjs/testing";
+import type { BoardRole } from "@tabula/contracts/common";
 import { vi } from "vitest";
 import * as Y from "yjs";
 
@@ -125,6 +126,30 @@ type WorkspaceWhere = {
   id: string;
   personal_user_id: null;
   members: { some: { user_id: number; role: "owner" } };
+};
+
+type ThreadRow = {
+  id: string;
+  board_id: string;
+  element_id: string | null;
+  dx: number;
+  dy: number;
+  x: number;
+  y: number;
+  created_by: number;
+  created_at: Date;
+  resolved_at: Date | null;
+  resolved_by: number | null;
+};
+
+type MessageRow = {
+  id: string;
+  thread_id: string;
+  author_id: number;
+  text: string;
+  created_at: Date;
+  reply_to_id: string | null;
+  edited_at: Date | null;
 };
 
 type AssetStatus = "pending" | "ready" | "failed" | "deleting" | "deleted";
@@ -297,7 +322,7 @@ export function mockDatabase(
         current.workspace_id !== where.workspace_id) ||
       (where.deleted_at === null && current.deleted_at !== null)
     ) {
-      return Promise.reject(notFound());
+      return Promise.reject(prismaError("P2025"));
     }
     const row = { ...current, ...data };
     boards.set(row.id, row);
@@ -341,7 +366,7 @@ export function mockDatabase(
       ) ||
       (board && owner?.deleted_at !== null)
     ) {
-      return Promise.reject(notFound());
+      return Promise.reject(prismaError("P2025"));
     }
     const row = { ...current, ...data };
     assets.set(row.id, row);
@@ -401,6 +426,24 @@ export function mockDatabase(
         .map(({ id, path }) => ({ id, path })),
     );
   };
+  const commentRoles = new Set<BoardRole>(["owner", "editor", "viewer"]);
+  const findRolePermission = ({
+    where,
+  }: {
+    where: {
+      role_code_permission_code: {
+        role_code: BoardRole;
+        permission_code: string;
+      };
+    };
+  }) => {
+    const { role_code, permission_code } = where.role_code_permission_code;
+    return Promise.resolve(
+      permission_code === "board.comment.create" && commentRoles.has(role_code)
+        ? { role_code }
+        : null,
+    );
+  };
   // id сессии совпадает с id пользователя: у каждого в тестах одна сессия.
   const revokedSessions = new Set<bigint>();
   const findSession = ({
@@ -426,6 +469,140 @@ export function mockDatabase(
         : { refresh_expires_at: new Date(Date.now() + 60 * 60 * 1000) },
     );
 
+  // Комментарии в памяти: ровно те вызовы Prisma, которые делает CommentsService.
+  const threads = new Map<string, ThreadRow>();
+  const messages = new Map<string, MessageRow>();
+  let clock = Date.parse("2026-12-07T10:00:00.000Z");
+  const now = () => new Date((clock += 1000));
+  const withRelations = (thread: ThreadRow) => ({
+    ...thread,
+    creator: userRecord(thread.created_by),
+    messages: [...messages.values()]
+      .filter((message) => message.thread_id === thread.id)
+      .sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
+      .map((message) => ({
+        ...message,
+        author: userRecord(message.author_id),
+      })),
+  });
+  const findThreads = ({ where }: { where: { board_id: string } }) =>
+    Promise.resolve(
+      [...threads.values()]
+        .filter((thread) => thread.board_id === where.board_id)
+        .map(withRelations),
+    );
+  const findThread = ({ where }: { where: { id: string } }) => {
+    const thread = threads.get(where.id);
+    return Promise.resolve(thread ? withRelations(thread) : null);
+  };
+  const createThread = ({
+    data: { messages: nested, ...data },
+  }: {
+    data: Omit<ThreadRow, "created_at" | "resolved_at" | "resolved_by"> & {
+      messages: { create: { id: string; author_id: number; text: string } };
+    };
+  }) => {
+    if (threads.has(data.id) || messages.has(nested.create.id)) {
+      return Promise.reject(uniqueViolation());
+    }
+    const thread = {
+      ...data,
+      created_at: now(),
+      resolved_at: null,
+      resolved_by: null,
+    };
+    threads.set(thread.id, thread);
+    messages.set(nested.create.id, {
+      ...nested.create,
+      thread_id: thread.id,
+      created_at: now(),
+      reply_to_id: null,
+      edited_at: null,
+    });
+    return Promise.resolve(withRelations(thread));
+  };
+  const updateThread = ({
+    where,
+    data,
+  }: {
+    where: { id: string };
+    data: Partial<
+      Pick<
+        ThreadRow,
+        "resolved_at" | "resolved_by" | "element_id" | "dx" | "dy" | "x" | "y"
+      >
+    >;
+  }) => {
+    const current = threads.get(where.id);
+    if (!current) {
+      return Promise.reject(prismaError("P2025"));
+    }
+    const thread = { ...current, ...data };
+    threads.set(thread.id, thread);
+    return Promise.resolve(withRelations(thread));
+  };
+  const findMessage = ({ where }: { where: { id: string } }) =>
+    Promise.resolve(messages.get(where.id) ?? null);
+  const createMessage = ({
+    data,
+  }: {
+    data: Omit<MessageRow, "created_at" | "edited_at">;
+  }) => {
+    if (messages.has(data.id)) {
+      return Promise.reject(uniqueViolation());
+    }
+    if (
+      !threads.has(data.thread_id) ||
+      (data.reply_to_id !== null && !messages.has(data.reply_to_id))
+    ) {
+      return Promise.reject(prismaError("P2003"));
+    }
+    const message = { ...data, created_at: now(), edited_at: null };
+    messages.set(message.id, message);
+    return Promise.resolve(message);
+  };
+  const updateMessage = ({
+    where,
+    data,
+  }: {
+    where: { id: string };
+    data: Pick<MessageRow, "text" | "edited_at">;
+  }) => {
+    const current = messages.get(where.id);
+    if (!current) {
+      return Promise.reject(prismaError("P2025"));
+    }
+    const message = { ...current, ...data };
+    messages.set(message.id, message);
+    return Promise.resolve(message);
+  };
+  const deleteMessages = ({
+    where,
+  }: {
+    where: { id: string; thread_id: string };
+  }) => {
+    const found = messages.get(where.id)?.thread_id === where.thread_id;
+    if (found) messages.delete(where.id);
+    return Promise.resolve({ count: found ? 1 : 0 });
+  };
+  const lockThread = (
+    _query: TemplateStringsArray,
+    ...[threadId, boardId]: unknown[]
+  ) => {
+    const thread = threads.get(String(threadId));
+    return Promise.resolve(
+      thread && thread.board_id === boardId ? [{ id: thread.id }] : [],
+    );
+  };
+  // Ответы уходят вместе с веткой, как по ON DELETE CASCADE.
+  const deleteThreads = ({ where }: { where: { id: string } }) => {
+    const found = threads.delete(where.id);
+    for (const [id, message] of messages) {
+      if (message.thread_id === where.id) messages.delete(id);
+    }
+    return Promise.resolve({ count: found ? 1 : 0 });
+  };
+
   const deleteBoards = ({
     where,
   }: {
@@ -437,6 +614,9 @@ export function mockDatabase(
       return Promise.reject(new Error("Foreign key violation"));
     }
     boards.delete(row.id);
+    for (const [id, thread] of threads) {
+      if (thread.board_id === row.id) void deleteThreads({ where: { id } });
+    }
     return Promise.resolve({ count: 1 });
   };
   const findWorkspace = ({ where }: { where: WorkspaceWhere }) =>
@@ -453,17 +633,26 @@ export function mockDatabase(
     ) {
       return Promise.reject(new Error("Foreign key violation"));
     }
-    for (const board of removed) boards.delete(board.id);
+    for (const board of removed) {
+      boards.delete(board.id);
+      for (const [id, thread] of threads) {
+        if (thread.board_id === board.id) void deleteThreads({ where: { id } });
+      }
+    }
     return Promise.resolve({ count: 1 });
   };
   const client = {
     assets,
     revokedSessions,
     boards,
+    commentRoles,
     members,
     boardMembers,
     workspaceMember: {
       findUnique: vi.fn<typeof findMember>(findMember),
+    },
+    rolePermission: {
+      findUnique: vi.fn<typeof findRolePermission>(findRolePermission),
     },
     boardMember: {
       findUnique: vi.fn<typeof findBoardMember>(findBoardMember),
@@ -472,7 +661,6 @@ export function mockDatabase(
       findFirst: vi.fn<typeof findWorkspace>(findWorkspace),
       deleteMany: vi.fn<typeof deleteWorkspaces>(deleteWorkspaces),
     },
-    $queryRaw: vi.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
     board: {
       findFirst: vi.fn<typeof findBoard>(findBoard),
       findUnique: vi.fn<typeof findBoardById>(findBoardById),
@@ -492,6 +680,26 @@ export function mockDatabase(
       findUnique: vi.fn<typeof findSession>(findSession),
       findFirst: vi.fn<typeof findActiveSession>(findActiveSession),
     },
+    $queryRaw:
+      vi.fn<
+        (
+          query: TemplateStringsArray,
+          ...values: unknown[]
+        ) => Promise<unknown[]>
+      >(lockThread),
+    commentThread: {
+      findMany: vi.fn<typeof findThreads>(findThreads),
+      findUnique: vi.fn<typeof findThread>(findThread),
+      create: vi.fn<typeof createThread>(createThread),
+      update: vi.fn<typeof updateThread>(updateThread),
+      deleteMany: vi.fn<typeof deleteThreads>(deleteThreads),
+    },
+    commentMessage: {
+      findUnique: vi.fn<typeof findMessage>(findMessage),
+      create: vi.fn<typeof createMessage>(createMessage),
+      update: vi.fn<typeof updateMessage>(updateMessage),
+      deleteMany: vi.fn<typeof deleteMessages>(deleteMessages),
+    },
   };
   return {
     ...client,
@@ -499,9 +707,9 @@ export function mockDatabase(
   };
 }
 
-function notFound() {
-  return new Prisma.PrismaClientKnownRequestError("Not found", {
-    code: "P2025",
+function prismaError(code: "P2003" | "P2025") {
+  return new Prisma.PrismaClientKnownRequestError(code, {
+    code,
     clientVersion: "test",
   });
 }

@@ -20,3 +20,11 @@ export type UserId = z.infer<typeof UserIdSchema>;
 export const VersionIdSchema = z.uuid();
 
 export type VersionId = z.infer<typeof VersionIdSchema>;
+
+export const CommentThreadIdSchema = z.uuid();
+
+export type CommentThreadId = z.infer<typeof CommentThreadIdSchema>;
+
+export const CommentMessageIdSchema = z.uuid();
+
+export type CommentMessageId = z.infer<typeof CommentMessageIdSchema>;

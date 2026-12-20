@@ -23,6 +23,8 @@ export const BOARD_DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
 // Присутствие одного участника: имя, курсор и выделение.
 export const BOARD_AWARENESS_MAX_BYTES = 64 * 1024;
 
+export const COMMENT_TEXT_MAX_LENGTH = 5000;
+
 // Элементов на одной доске. Сервер отклоняет правку, после которой их стало бы больше;
 // фронт не даёт добавить лишнее ещё до отправки.
 export const BOARD_ELEMENTS_MAX = 10_000;

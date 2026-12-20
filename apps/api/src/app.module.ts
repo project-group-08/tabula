@@ -4,6 +4,7 @@ import { ConfigModule } from "@nestjs/config";
 import { HealthController } from "./common/health.controller.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { BoardsModule } from "./modules/boards/boards.module.js";
+import { CommentsModule } from "./modules/comments/comments.module.js";
 import { FilesModule } from "./modules/files/files.module.js";
 import { VersionsModule } from "./modules/versions/versions.module.js";
 import { WorkspacesModule } from "./modules/workspaces/workspaces.module.js";
@@ -14,6 +15,7 @@ import { WorkspacesModule } from "./modules/workspaces/workspaces.module.js";
     AuthModule,
     WorkspacesModule,
     BoardsModule,
+    CommentsModule,
     FilesModule,
     VersionsModule,
   ],

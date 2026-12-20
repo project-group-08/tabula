@@ -5,6 +5,10 @@ import {
   UpdateBoardSchema,
 } from "@tabula/contracts/http/boards";
 import {
+  CommentMessageSchema,
+  CreateCommentMessageSchema,
+} from "@tabula/contracts/http/comments";
+import {
   BoardFileSchema,
   UploadFileMetaSchema,
 } from "@tabula/contracts/http/files";
@@ -125,5 +129,39 @@ describe("BoardFileSchema", () => {
     };
 
     expect(BoardFileSchema.parse(file)).toEqual(file);
+  });
+});
+
+describe("ответ на сообщение комментария", () => {
+  const replyToId = "4f6a2b1c-8d3e-4f5a-9b6c-7d8e9f0a1b2c";
+  const message = {
+    id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    author: { id: 1, name: "Никита" },
+    text: "Да, Redis",
+    createdAt: "2026-12-08T10:00:00.000Z",
+  };
+
+  it("принимает сообщение от старого бэка без поля replyToId", () => {
+    expect(CommentMessageSchema.parse(message).replyToId).toBeUndefined();
+    expect(
+      CommentMessageSchema.parse({ ...message, replyToId: null }).replyToId,
+    ).toBeNull();
+    expect(
+      CommentMessageSchema.parse({ ...message, replyToId }).replyToId,
+    ).toBe(replyToId);
+  });
+
+  it("принимает ответ ветке без цитаты и отклоняет кривой id цитаты", () => {
+    const body = { id: message.id, text: "Ответ" };
+
+    expect(CreateCommentMessageSchema.parse(body)).toEqual(body);
+    expect(CreateCommentMessageSchema.parse({ ...body, replyToId })).toEqual({
+      ...body,
+      replyToId,
+    });
+    expect(
+      CreateCommentMessageSchema.safeParse({ ...body, replyToId: "nope" })
+        .success,
+    ).toBe(false);
   });
 });

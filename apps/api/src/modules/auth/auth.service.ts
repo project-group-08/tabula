@@ -19,11 +19,14 @@ const EMAIL_LINK_TTL = 15 * 60_000;
 const EMAIL_LINK_COOLDOWN = 60_000;
 const PERSONAL_WORKSPACE_NAME = "Личное пространство";
 
-function profile(user: Pick<SessionUser, "username" | "email">): AuthSession {
+function profile(
+  user: Pick<SessionUser, "id" | "username" | "email">,
+): AuthSession {
   return {
     email: user.email,
     username: user.username,
     needsProfile: user.username === null,
+    userId: user.id,
   };
 }
 
@@ -147,7 +150,7 @@ export class AuthService {
     const updated = await this.prisma.user.update({
       where: { id: user.id },
       data: { username, updated_at: new Date() },
-      select: { username: true, email: true },
+      select: { id: true, username: true, email: true },
     });
     return profile(updated);
   }

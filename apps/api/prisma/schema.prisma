@@ -15,16 +15,19 @@ model User {
   created_at        DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
   updated_at        DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
-  sessions              Session[]
-  personal_workspace    Workspace?           @relation("PersonalWorkspace")
-  created_workspaces    Workspace[]          @relation("WorkspaceCreator")
-  workspace_memberships WorkspaceMember[]
-  board_memberships     BoardMember[]
-  created_boards        Board[]              @relation("BoardCreator")
-  deleted_boards        Board[]              @relation("BoardDeleter")
-  authored_versions     BoardVersion[]
-  version_edits         BoardVersionEditor[]
-  uploaded_assets       Asset[]
+  sessions                 Session[]
+  personal_workspace       Workspace?           @relation("PersonalWorkspace")
+  created_workspaces       Workspace[]          @relation("WorkspaceCreator")
+  workspace_memberships    WorkspaceMember[]
+  board_memberships        BoardMember[]
+  created_boards           Board[]              @relation("BoardCreator")
+  deleted_boards           Board[]              @relation("BoardDeleter")
+  authored_versions        BoardVersion[]
+  version_edits            BoardVersionEditor[]
+  created_comment_threads  CommentThread[]      @relation("CommentThreadCreator")
+  resolved_comment_threads CommentThread[]      @relation("CommentThreadResolver")
+  comment_messages         CommentMessage[]
+  uploaded_assets          Asset[]
 
   @@map("users")
 }
@@ -143,13 +146,14 @@ model Board {
   deleted_by   Int?
   deleted_at   DateTime? @db.Timestamp(6)
 
-  workspace Workspace      @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
-  creator   User           @relation("BoardCreator", fields: [created_by], references: [id])
-  deleter   User?          @relation("BoardDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
-  members   BoardMember[]
-  updates   BoardUpdate[]
-  versions  BoardVersion[]
-  assets    Asset[]
+  workspace       Workspace       @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  creator         User            @relation("BoardCreator", fields: [created_by], references: [id])
+  deleter         User?           @relation("BoardDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  members         BoardMember[]
+  updates         BoardUpdate[]
+  versions        BoardVersion[]
+  comment_threads CommentThread[]
+  assets          Asset[]
 
   @@index([workspace_id, deleted_at])
   @@map("boards")
@@ -207,6 +211,46 @@ model BoardVersionEditor {
 
   @@id([version_id, user_id])
   @@map("board_version_editors")
+}
+
+model CommentThread {
+  id          String    @id @db.Uuid
+  board_id    String    @db.Uuid
+  element_id  String?   @db.VarChar(100)
+  dx          Float
+  dy          Float
+  x           Float
+  y           Float
+  created_by  Int
+  created_at  DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  resolved_by Int?
+  resolved_at DateTime? @db.Timestamp(6)
+
+  board    Board            @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  creator  User             @relation("CommentThreadCreator", fields: [created_by], references: [id])
+  resolver User?            @relation("CommentThreadResolver", fields: [resolved_by], references: [id], onDelete: SetNull)
+  messages CommentMessage[]
+
+  @@index([board_id, created_at])
+  @@map("comment_threads")
+}
+
+model CommentMessage {
+  id          String    @id @db.Uuid
+  thread_id   String    @db.Uuid
+  reply_to_id String?   @db.Uuid
+  author_id   Int
+  text        String    @db.VarChar(5000)
+  created_at  DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  edited_at   DateTime? @db.Timestamp(6)
+
+  thread   CommentThread    @relation(fields: [thread_id], references: [id], onDelete: Cascade)
+  reply_to CommentMessage?  @relation("CommentMessageReply", fields: [reply_to_id], references: [id], onDelete: SetNull)
+  replies  CommentMessage[] @relation("CommentMessageReply")
+  author   User             @relation(fields: [author_id], references: [id])
+
+  @@index([thread_id, created_at])
+  @@map("comment_messages")
 }
 
 enum AssetStatus {
