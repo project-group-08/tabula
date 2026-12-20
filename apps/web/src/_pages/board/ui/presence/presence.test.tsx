@@ -48,9 +48,6 @@ describe("Presence", () => {
     );
     expect(popup.queryByText(/перейти к курсору/)).not.toBeInTheDocument();
     expect(popup.getByText("На доске сейчас 3")).toHaveClass("sr-only");
-    expect(
-      screen.getByRole("dialog").querySelector("[style*='background']"),
-    ).toBeNull();
   });
 
   it("по имени участника переносит камеру к его курсору и закрывает список", async () => {

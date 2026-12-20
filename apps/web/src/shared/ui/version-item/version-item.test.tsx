@@ -26,6 +26,27 @@ describe("VersionItem", () => {
     expect(screen.getByText(author)).toHaveClass("line-clamp-2");
   });
 
+  it("shows the author avatar before the name without adding it to the accessible name", () => {
+    render(
+      <VersionItem
+        title="10:24"
+        author="Андрей"
+        authorAvatar={<span data-testid="avatar">А</span>}
+        selected={false}
+        onSelect={vi.fn<() => void>()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "10:24 Андрей" }),
+    ).toBeInTheDocument();
+    const avatar = screen.getByTestId("avatar");
+    expect(avatar.parentElement).toHaveAttribute("aria-hidden", "true");
+    expect(avatar.parentElement?.nextElementSibling).toHaveTextContent(
+      "Андрей",
+    );
+  });
+
   it("renders the supplied content and independent current and selected states", () => {
     const { rerender } = render(
       <VersionItem

@@ -3,27 +3,43 @@ import { useArgs } from "storybook/preview-api";
 
 import { ColorPicker, type ColorPickerOption, type ColorPickerProps } from ".";
 
-const options: ColorPickerOption[] = [
-  { value: "white", color: "#ffffff", label: "Белый" },
-  { value: "yellow", color: "#fef3c7", label: "Светло-жёлтый" },
-  { value: "blue", color: "#dbeafe", label: "Светло-голубой" },
-  { value: "green", color: "#dcfce7", label: "Светло-зелёный" },
-  { value: "pink", color: "#fce7f3", label: "Светло-розовый" },
-  { value: "gray", color: "#f4f4f5", label: "Светло-серый" },
-  { value: "bright-blue", color: "#2563eb", label: "Синий" },
+const neutrals: ColorPickerOption[] = [
   { value: "black", color: "#18181b", label: "Чёрный" },
+  { value: "gray", color: "#71717a", label: "Серый" },
+  { value: "white", color: "#ffffff", label: "Белый" },
+];
+
+const options: ColorPickerOption[] = [
+  { value: "light-red", color: "#fecaca", label: "Светло-красный" },
+  { value: "light-orange", color: "#fed7aa", label: "Светло-оранжевый" },
+  { value: "yellow", color: "#fff9b1", label: "Светло-жёлтый" },
+  { value: "light-green", color: "#bbf7d0", label: "Светло-зелёный" },
+  { value: "light-blue", color: "#bfdbfe", label: "Светло-синий" },
+  { value: "light-violet", color: "#ddd6fe", label: "Светло-фиолетовый" },
+  { value: "red", color: "#dc2626", label: "Красный" },
+  { value: "orange", color: "#ea580c", label: "Оранжевый" },
+  { value: "amber", color: "#eab308", label: "Жёлтый" },
+  { value: "green", color: "#16a34a", label: "Зелёный" },
+  { value: "blue", color: "#2563eb", label: "Синий" },
+  { value: "violet", color: "#7c3aed", label: "Фиолетовый" },
 ];
 
 const meta = {
   title: "UI/Color Picker",
   component: ColorPicker,
-  args: { label: "Заливка", options, value: "yellow", onValueChange: () => {} },
+  args: {
+    label: "Заливка",
+    neutrals,
+    options,
+    value: "yellow",
+    onValueChange: () => {},
+  },
   argTypes: { onValueChange: { control: false } },
   parameters: {
     docs: {
       description: {
         component:
-          "Управляемая панель с нативной радиогруппой. Передайте подпись, варианты с уникальными value, CSS-цветом и доступным названием, выбранное value и onValueChange. Открытие, применение цвета и хранение состояния остаются у потребителя. Тема выбирается общей кнопкой Theme в Storybook и не меняет значение.",
+          "Управляемая панель с нативной радиогруппой. Передайте подпись, варианты с уникальными value, CSS-цветом и доступным названием, выбранное value и onValueChange. Необязательные neutrals (чёрный, серый, белый) встают отдельной строкой над цветами, но остаются в той же радиогруппе. Открытие, применение цвета и хранение состояния остаются у потребителя. Тема выбирается общей кнопкой Theme в Storybook и не меняет значение.",
       },
     },
   },
