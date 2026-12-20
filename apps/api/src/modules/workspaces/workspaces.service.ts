@@ -7,10 +7,14 @@ import {
 
 import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { BoardAccessNotifier } from "../boards/access/board-access.notifier.js";
 
 @Injectable()
 export class WorkspacesService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(BoardAccessNotifier) private readonly notifier: BoardAccessNotifier,
+  ) {}
 
   async createWorkspace(name: string, userId: number) {
     return this.prisma.workspace.create({
@@ -62,16 +66,25 @@ export class WorkspacesService {
   }
 
   async removeWorkspace(workspaceId: string, userId: number) {
-    const { count } = await this.prisma.workspace.deleteMany({
-      where: ownedSharedWorkspace(workspaceId, userId),
+    const boardIds = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId}::uuid FOR UPDATE`;
+      const boards = await tx.board.findMany({
+        where: { workspace_id: workspaceId },
+        select: { id: true },
+      });
+      const { count } = await tx.workspace.deleteMany({
+        where: ownedSharedWorkspace(workspaceId, userId),
+      });
+      return count === 0 ? null : boards.map(({ id }) => id);
     });
 
-    if (count === 0) {
+    if (!boardIds) {
       return this.explainDenial(workspaceId, userId, {
         personal: "Личное пространство нельзя удалить",
         notOwner: "Нет прав на удаление workspace",
       });
     }
+    await Promise.all(boardIds.map((id) => this.notifier.boardDeleted(id)));
   }
 
   async getWorkspaceMembers(workspaceId: string, userId: number) {

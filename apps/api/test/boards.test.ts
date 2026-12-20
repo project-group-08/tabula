@@ -52,6 +52,7 @@ function mockDatabase() {
 }
 
 async function setup(database: ReturnType<typeof mockDatabase>) {
+  vi.stubEnv("REDIS_URL", "");
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PrismaService)
     .useValue(database)
@@ -77,6 +78,7 @@ let app: Awaited<ReturnType<typeof setup>> | undefined;
 afterEach(async () => {
   await app?.close();
   app = undefined;
+  vi.unstubAllEnvs();
 });
 
 it("возвращает только доски из корзины участнику workspace", async () => {

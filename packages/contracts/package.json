@@ -9,7 +9,9 @@
     "./jobs/auth-email": "./dist/jobs/auth-email.js",
     "./http/auth": "./dist/http/auth.js",
     "./http/workspaces": "./dist/http/workspaces.js",
-    "./http/boards": "./dist/http/boards.js"
+    "./http/boards": "./dist/http/boards.js",
+    "./http/versions": "./dist/http/versions.js",
+    "./ws": "./dist/ws/index.js"
   },
   "scripts": {
     "build": "tsc"
