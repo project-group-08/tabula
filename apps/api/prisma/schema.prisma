@@ -24,6 +24,7 @@ model User {
   deleted_boards        Board[]              @relation("BoardDeleter")
   authored_versions     BoardVersion[]
   version_edits         BoardVersionEditor[]
+  uploaded_assets       Asset[]
 
   @@map("users")
 }
@@ -103,11 +104,13 @@ model Workspace {
   id               String   @id @default(uuid()) @db.Uuid
   name             String   @db.VarChar(255)
   personal_user_id Int?     @unique
+  logo_asset_id    String?  @unique @db.Uuid
   created_by       Int
   created_at       DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
   updated_at       DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
   personal_user User?             @relation("PersonalWorkspace", fields: [personal_user_id], references: [id], onDelete: Cascade)
+  logo          Asset?            @relation("WorkspaceLogo", fields: [logo_asset_id], references: [id], onDelete: SetNull)
   creator       User              @relation("WorkspaceCreator", fields: [created_by], references: [id])
   members       WorkspaceMember[]
   boards        Board[]
@@ -146,6 +149,7 @@ model Board {
   members   BoardMember[]
   updates   BoardUpdate[]
   versions  BoardVersion[]
+  assets    Asset[]
 
   @@index([workspace_id, deleted_at])
   @@map("boards")
@@ -203,4 +207,35 @@ model BoardVersionEditor {
 
   @@id([version_id, user_id])
   @@map("board_version_editors")
+}
+
+enum AssetStatus {
+  pending
+  ready
+  failed
+  deleting
+  deleted
+
+  @@map("asset_status")
+}
+
+model Asset {
+  id            String      @id @db.Uuid
+  board_id      String?     @db.Uuid
+  path          String      @unique @db.VarChar(512)
+  original_name String      @db.VarChar(255)
+  mime          String      @db.VarChar(100)
+  size_bytes    BigInt
+  status        AssetStatus @default(pending)
+  uploaded_by   Int
+  created_at    DateTime    @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  deleted_at    DateTime?   @db.Timestamp(6)
+
+  board          Board?     @relation(fields: [board_id], references: [id], onDelete: Restrict)
+  uploader       User       @relation(fields: [uploaded_by], references: [id])
+  workspace_logo Workspace? @relation("WorkspaceLogo")
+
+  @@index([board_id])
+  @@index([status, created_at])
+  @@map("assets")
 }

@@ -10,6 +10,7 @@
     "./http/auth": "./dist/http/auth.js",
     "./http/workspaces": "./dist/http/workspaces.js",
     "./http/boards": "./dist/http/boards.js",
+    "./http/files": "./dist/http/files.js",
     "./http/versions": "./dist/http/versions.js",
     "./ws": "./dist/ws/index.js"
   },

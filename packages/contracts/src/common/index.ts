@@ -1,9 +1,11 @@
 export {
   BoardIdSchema,
+  FileIdSchema,
   UserIdSchema,
   VersionIdSchema,
   WorkspaceIdSchema,
   type BoardId,
+  type FileId,
   type UserId,
   type VersionId,
   type WorkspaceId,
@@ -14,6 +16,10 @@ export {
   BOARD_ELEMENTS_MAX,
   BOARD_LIST_PAGE_SIZE,
   BOARD_TITLE_MAX_LENGTH,
+  FILE_MAX_SIZE,
+  FILE_MIME_TYPES,
+  WORKSPACE_LOGO_MAX_SIZE,
+  WORKSPACE_LOGO_MIME_TYPES,
 } from "./limits.js";
 export {
   BOARD_EDIT_ROLES,

@@ -9,6 +9,10 @@ export const WorkspaceIdSchema = z.uuid();
 
 export type WorkspaceId = z.infer<typeof WorkspaceIdSchema>;
 
+export const FileIdSchema = z.uuid();
+
+export type FileId = z.infer<typeof FileIdSchema>;
+
 export const UserIdSchema = z.int().positive();
 
 export type UserId = z.infer<typeof UserIdSchema>;

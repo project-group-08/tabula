@@ -1,5 +1,8 @@
 import "reflect-metadata";
 import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { Test } from "@nestjs/testing";
 import { vi } from "vitest";
@@ -118,6 +121,50 @@ function compareBoards(a: BoardRow, b: BoardRow, orderBy: BoardOrder[]) {
   return 0;
 }
 
+type WorkspaceWhere = {
+  id: string;
+  personal_user_id: null;
+  members: { some: { user_id: number; role: "owner" } };
+};
+
+type AssetStatus = "pending" | "ready" | "failed" | "deleting" | "deleted";
+
+type AssetRow = {
+  id: string;
+  board_id: string | null;
+  uploaded_by: number;
+  mime: string;
+  size_bytes: number;
+  original_name: string;
+  path: string;
+  status: AssetStatus;
+  created_at: Date;
+  deleted_at: Date | null;
+};
+
+type AssetWhere = {
+  OR?: AssetWhere[];
+  id?: string | { gt: string };
+  board_id?: string;
+  status?: AssetStatus | { in: AssetStatus[] };
+  created_at?: { lt: Date };
+};
+
+function matchesAsset(row: AssetRow, where: AssetWhere): boolean {
+  if (where.OR && !where.OR.some((part) => matchesAsset(row, part)))
+    return false;
+  if (typeof where.id === "string" && row.id !== where.id) return false;
+  if (typeof where.id === "object" && row.id <= where.id.gt) return false;
+  if (where.board_id !== undefined && row.board_id !== where.board_id)
+    return false;
+  if (typeof where.status === "string" && row.status !== where.status)
+    return false;
+  if (typeof where.status === "object" && !where.status.in.includes(row.status))
+    return false;
+  if (where.created_at && row.created_at >= where.created_at.lt) return false;
+  return true;
+}
+
 export function mockDatabase(
   userId = ownerId,
   guestRole: "editor" | "viewer" | null = null,
@@ -160,6 +207,10 @@ export function mockDatabase(
     const role = boardMembers.get(`${key.board_id}:${key.user_id}`);
     return Promise.resolve(role ? { role } : null);
   };
+  const ownsWorkspace = (where: WorkspaceWhere) =>
+    where.id === workspaceId &&
+    where.personal_user_id === null &&
+    members.get(where.members.some.user_id) === where.members.some.role;
   const boards = new Map<string, BoardRow>([
     [
       boardId,
@@ -176,6 +227,7 @@ export function mockDatabase(
       },
     ],
   ]);
+  const assets = new Map<string, AssetRow>();
 
   const findBoard = ({ where }: { where: { id: string } }) => {
     const row = boards.get(where.id.toLowerCase());
@@ -251,6 +303,104 @@ export function mockDatabase(
     boards.set(row.id, row);
     return Promise.resolve(row);
   };
+  // Prisma отдаёт BIGINT как bigint: мок делает так же.
+  const toRecord = (row: AssetRow) => ({
+    ...row,
+    size_bytes: BigInt(row.size_bytes),
+  });
+  const createAsset = ({
+    data,
+  }: {
+    data: Omit<AssetRow, "status" | "created_at" | "deleted_at">;
+  }) => {
+    const row: AssetRow = {
+      ...data,
+      status: "pending",
+      created_at: new Date("2026-12-06T10:30:00.000Z"),
+      deleted_at: null,
+    };
+    assets.set(row.id, row);
+    return Promise.resolve(toRecord(row));
+  };
+  const updateAsset = ({
+    where: { board, ...where },
+    data,
+  }: {
+    where: Partial<Pick<AssetRow, "board_id" | "status" | "deleted_at">> & {
+      id: string;
+      board?: { deleted_at: null };
+    };
+    data: Partial<Pick<AssetRow, "status" | "deleted_at">>;
+  }) => {
+    const current = assets.get(where.id);
+    const owner = current?.board_id ? boards.get(current.board_id) : undefined;
+    if (
+      !current ||
+      Object.entries(where).some(
+        ([field, value]) => current[field as keyof AssetRow] !== value,
+      ) ||
+      (board && owner?.deleted_at !== null)
+    ) {
+      return Promise.reject(notFound());
+    }
+    const row = { ...current, ...data };
+    assets.set(row.id, row);
+    return Promise.resolve(toRecord(row));
+  };
+  const updateAssets = ({
+    where: { board: boardWhere, ...where },
+    data,
+  }: {
+    where: AssetWhere & { board?: { workspace: WorkspaceWhere } };
+    data: Partial<Pick<AssetRow, "board_id" | "status" | "deleted_at">>;
+  }) => {
+    let count = 0;
+    for (const row of assets.values()) {
+      const board = row.board_id ? boards.get(row.board_id) : undefined;
+      const matches =
+        matchesAsset(row, where) &&
+        (!boardWhere ||
+          (board !== undefined &&
+            ownsWorkspace(boardWhere.workspace) &&
+            board.workspace_id === boardWhere.workspace.id));
+      if (!matches) continue;
+      assets.set(row.id, { ...row, ...data });
+      count += 1;
+    }
+    return Promise.resolve({ count });
+  };
+  const findAsset = ({
+    where,
+  }: {
+    where: Pick<AssetRow, "id" | "status" | "deleted_at"> & {
+      board_id: string;
+    };
+  }) => {
+    const row = assets.get(where.id);
+    const matches =
+      row?.board_id === where.board_id &&
+      row.status === where.status &&
+      row.deleted_at === where.deleted_at;
+    return Promise.resolve(matches ? toRecord(row) : null);
+  };
+  const findAssets = ({
+    where,
+    orderBy,
+    take,
+  }: {
+    where: AssetWhere;
+    orderBy: { id?: "asc"; created_at?: "asc" };
+    take: number;
+  }) => {
+    const key = orderBy.id ? "id" : "created_at";
+    return Promise.resolve(
+      [...assets.values()]
+        .filter((row) => matchesAsset(row, where))
+        .sort((a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0))
+        .slice(0, take)
+        .map(({ id, path }) => ({ id, path })),
+    );
+  };
   // id сессии совпадает с id пользователя: у каждого в тестах одна сессия.
   const revokedSessions = new Set<bigint>();
   const findSession = ({
@@ -283,10 +433,31 @@ export function mockDatabase(
   }) => {
     const row = boards.get(where.id);
     if (!row || row.deleted_at === null) return Promise.resolve({ count: 0 });
+    if ([...assets.values()].some((asset) => asset.board_id === row.id)) {
+      return Promise.reject(new Error("Foreign key violation"));
+    }
     boards.delete(row.id);
     return Promise.resolve({ count: 1 });
   };
+  const findWorkspace = ({ where }: { where: WorkspaceWhere }) =>
+    Promise.resolve(ownsWorkspace(where) ? { logo: null } : null);
+  const deleteWorkspaces = ({ where }: { where: WorkspaceWhere }) => {
+    if (!ownsWorkspace(where)) return Promise.resolve({ count: 0 });
+    const removed = [...boards.values()].filter(
+      (board) => board.workspace_id === where.id,
+    );
+    if (
+      [...assets.values()].some((asset) =>
+        removed.some((board) => board.id === asset.board_id),
+      )
+    ) {
+      return Promise.reject(new Error("Foreign key violation"));
+    }
+    for (const board of removed) boards.delete(board.id);
+    return Promise.resolve({ count: 1 });
+  };
   const client = {
+    assets,
     revokedSessions,
     boards,
     members,
@@ -297,6 +468,11 @@ export function mockDatabase(
     boardMember: {
       findUnique: vi.fn<typeof findBoardMember>(findBoardMember),
     },
+    workspace: {
+      findFirst: vi.fn<typeof findWorkspace>(findWorkspace),
+      deleteMany: vi.fn<typeof deleteWorkspaces>(deleteWorkspaces),
+    },
+    $queryRaw: vi.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
     board: {
       findFirst: vi.fn<typeof findBoard>(findBoard),
       findUnique: vi.fn<typeof findBoardById>(findBoardById),
@@ -304,6 +480,13 @@ export function mockDatabase(
       update: vi.fn<typeof updateBoard>(updateBoard),
       findMany: vi.fn<typeof findBoards>(findBoards),
       deleteMany: vi.fn<typeof deleteBoards>(deleteBoards),
+    },
+    asset: {
+      create: vi.fn<typeof createAsset>(createAsset),
+      update: vi.fn<typeof updateAsset>(updateAsset),
+      updateMany: vi.fn<typeof updateAssets>(updateAssets),
+      findFirst: vi.fn<typeof findAsset>(findAsset),
+      findMany: vi.fn<typeof findAssets>(findAssets),
     },
     session: {
       findUnique: vi.fn<typeof findSession>(findSession),
@@ -440,7 +623,9 @@ export async function setupBoardApp(
   documents: BoardDocumentStore = new InMemoryBoardDocumentStore(),
   redisUrl = "",
 ) {
+  const storageDir = await mkdtemp(join(tmpdir(), "tabula-files-test-"));
   vi.stubEnv("APP_URL", appOrigin);
+  vi.stubEnv("FILE_STORAGE_DIR", storageDir);
   vi.stubEnv("REDIS_URL", redisUrl);
 
   const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -459,7 +644,11 @@ export async function setupBoardApp(
   return {
     url,
     origin: url.replace(/\/api$/, ""),
+    storageDir,
     get: <T>(token: abstract new (...args: never[]) => T) => app.get(token),
-    close: () => app.close(),
+    close: async () => {
+      await app.close();
+      await rm(storageDir, { recursive: true, force: true });
+    },
   };
 }
