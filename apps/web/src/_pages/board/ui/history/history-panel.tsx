@@ -4,7 +4,6 @@ import { VersionItem } from "@/shared/ui/version-item";
 
 import { formatVersionDate } from "../../lib/format-version-date";
 import { useDismiss } from "../../lib/use-dismiss";
-import { useActivityEntries, type ActivityEntry } from "../../model/activity";
 import { useBoardUi } from "../../model/board-ui";
 import { useBoardVersions } from "../../model/versions";
 
@@ -18,7 +17,6 @@ function HistoryPanelView() {
   const previewId = useBoardUi((state) => state.previewVersionId);
   const previewVersion = useBoardUi((state) => state.previewVersion);
   const versions = useBoardVersions();
-  const activity = useActivityEntries();
   const close = useBoardUi((state) => state.closeHistory);
   const restoreOpen = useBoardUi((state) => state.restoreOpen);
 
@@ -37,7 +35,6 @@ function HistoryPanelView() {
         <li>
           <VersionItem
             title="Текущая версия"
-            author={currentChanges(activity)}
             selected={previewId === null}
             lineBottom={versions.length > 0}
             onSelect={() => previewVersion(null)}
@@ -62,10 +59,4 @@ function HistoryPanelView() {
       )}
     </aside>
   );
-}
-
-function currentChanges(activity: readonly ActivityEntry[]) {
-  const [latest] = activity;
-  if (!latest) return "Изменений пока нет";
-  return formatVersionDate(latest.at);
 }

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/shared/ui/toast";
 
-import type { ActivityEntry } from "../../model/activity";
 import { BoardUiProvider, useBoardUi } from "../../model/board-ui";
 import type { BoardVersion } from "../../model/versions";
 import { HistoryPanel } from "./history-panel";
@@ -12,17 +11,7 @@ import { VersionBanner } from "./version-banner";
 
 const state = vi.hoisted(() => ({
   versions: [] as BoardVersion[],
-  activity: [] as ActivityEntry[],
-  activityReads: 0,
   readOnly: false,
-}));
-
-vi.mock("../../model/activity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../model/activity")>()),
-  useActivityEntries: () => {
-    state.activityReads++;
-    return state.activity;
-  },
 }));
 
 vi.mock("../../model/versions", () => ({
@@ -69,49 +58,7 @@ describe("История версий", () => {
       { id: "v2", createdAt: new Date(2020, 10, 8, 14, 20), author: "Никита" },
       { id: "v1", createdAt: new Date(2020, 10, 7, 11, 5), author: "Андрей" },
     ];
-    state.activity = [];
-    state.activityReads = 0;
     state.readOnly = false;
-  });
-
-  it("закрытая панель не подписана на ленту правок", () => {
-    setup();
-
-    expect(state.activityReads).toBe(0);
-  });
-
-  it("у текущей версии пишет, когда её меняли, без имён", async () => {
-    const at = new Date();
-    const entry = (author: string, minutesAgo: number): ActivityEntry => ({
-      id: author,
-      verb: "updated",
-      elementIds: ["a"],
-      summary: "изменили стикер",
-      author,
-      authorFallback: author.charAt(0),
-      at: new Date(at.getTime() - minutesAgo * 60_000),
-    });
-    state.activity = [entry("Вы", 0), entry("Никита", 5), entry("Вы", 10)];
-    const user = setup();
-
-    await openHistory(user);
-
-    expect(
-      panel().getByRole("button", { name: /Текущая версия/ }),
-    ).toHaveTextContent(/Сегодня,\s\d\d:\d\d$/);
-    expect(
-      panel().getByRole("button", { name: /Текущая версия/ }),
-    ).not.toHaveTextContent(/Вы|Никита/);
-  });
-
-  it("без правок у текущей версии так и написано", async () => {
-    const user = setup();
-
-    await openHistory(user);
-
-    expect(
-      panel().getByRole("button", { name: /Текущая версия/ }),
-    ).toHaveTextContent("Изменений пока нет");
   });
 
   it("открывается кнопкой на текущей версии", async () => {
