@@ -1,4 +1,5 @@
 import { clsx } from "clsx";
+import Link from "next/link";
 import * as React from "react";
 import { twMerge } from "tailwind-merge";
 
@@ -18,7 +19,7 @@ export const NavItem = React.forwardRef<HTMLAnchorElement, NavItemProps>(
     ref,
   ) {
     return (
-      <a
+      <Link
         {...props}
         ref={ref}
         href={href}
@@ -40,7 +41,7 @@ export const NavItem = React.forwardRef<HTMLAnchorElement, NavItemProps>(
           {icon}
         </span>
         <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
-      </a>
+      </Link>
     );
   },
 );

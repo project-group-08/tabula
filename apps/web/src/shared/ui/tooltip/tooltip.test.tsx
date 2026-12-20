@@ -70,4 +70,22 @@ describe("Tooltip", () => {
     const label = await screen.findByText("Отметить решённым");
     expect(label.closest("[role='presentation']")).toHaveClass("z-50");
   });
+
+  it("shows a description line under the label", async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider>
+        <Tooltip label="Слава Лось" description="Нажмите, чтобы следовать">
+          <Button>Слава</Button>
+        </Tooltip>
+      </TooltipProvider>,
+    );
+
+    await user.hover(screen.getByRole("button", { name: "Слава" }));
+
+    expect(await screen.findByText("Слава Лось")).toHaveClass("font-medium");
+    expect(screen.getByText("Нажмите, чтобы следовать")).toHaveClass(
+      "opacity-70",
+    );
+  });
 });

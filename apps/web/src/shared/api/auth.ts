@@ -61,7 +61,7 @@ export async function verifyEmailLink(body: VerifyEmailLink) {
 
 let refreshInFlight: Promise<void> | undefined;
 
-async function refreshSession() {
+export async function refreshSession() {
   if (!refreshInFlight) {
     const refresh = async () => {
       // Другая вкладка могла обновить cookie, пока эта ждала блокировку.
