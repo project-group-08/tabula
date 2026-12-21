@@ -1,6 +1,7 @@
 "use client";
 
 import { Board as ApeiroBoard, type CollaborationStatus } from "apeiro/react";
+import { socketIO } from "apeiro/socket.io";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useTheme } from "@/shared/lib/theme";
@@ -52,27 +53,10 @@ const CanvasFailed = ({
   return children;
 };
 
-// Живая доска: движок с документом и присутствием и всё, что рисуется поверх холста.
-export const BoardCanvas = ({
-  live,
-  title,
-  onRetry,
-  onCanvasChange,
-}: BoardCanvasProps) => {
-  const { boardId, readOnly, user } = useBoardSession();
-  const { theme } = useTheme();
-  const startComment = useBoardUi((state) => state.startComment);
-  const previewing = useBoardUi((state) => state.previewVersionId !== null);
+function useConnectionStatus(onRetry: () => void) {
   const toast = useToast();
   const [status, setStatus] = useState<CollaborationStatus>("connecting");
   const synced = useRef(false);
-  const upload = useMemo(
-    () =>
-      createBoardUploader(boardId, (message) =>
-        toast.add({ variant: "error", title: message }),
-      ),
-    [boardId, toast],
-  );
 
   const onStatusChange = (next: CollaborationStatus, error: Error | null) => {
     setStatus(next);
@@ -95,6 +79,30 @@ export const BoardCanvas = ({
     }
   };
 
+  return { status, onStatusChange };
+}
+
+// Живая доска: движок с документом и присутствием и всё, что рисуется поверх холста.
+export const BoardCanvas = ({
+  live,
+  title,
+  onRetry,
+  onCanvasChange,
+}: BoardCanvasProps) => {
+  const { boardId, readOnly, user } = useBoardSession();
+  const { theme } = useTheme();
+  const startComment = useBoardUi((state) => state.startComment);
+  const previewing = useBoardUi((state) => state.previewVersionId !== null);
+  const toast = useToast();
+  const { status, onStatusChange } = useConnectionStatus(onRetry);
+  const upload = useMemo(
+    () =>
+      createBoardUploader(boardId, (message) =>
+        toast.add({ variant: "error", title: message }),
+      ),
+    [boardId, toast],
+  );
+
   return (
     <ApeiroBoard
       className="relative h-full w-full"
@@ -106,7 +114,9 @@ export const BoardCanvas = ({
         upload,
         onReady: () => onCanvasChange("ready"),
       }}
-      collaboration={{
+      // В production минификатор встраивает фабрику неявного адаптера Apeiro
+      // в рендер. Её ссылка входит в ключ и заставляет доску подключаться заново.
+      collaboration={socketIO({
         url: "/",
         roomId: boardId,
         document: live.document,
@@ -114,7 +124,7 @@ export const BoardCanvas = ({
         // Имя, цвет и роль, которые видят другие, сервер подписывает по сессии.
         user: { name: user.name, color: "#2563eb" },
         onStatusChange,
-      }}
+      })}
       fallback={<BoardMessage>Подключаемся к доске…</BoardMessage>}
       errorFallback={
         <CanvasFailed onCanvasChange={onCanvasChange}>
