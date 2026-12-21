@@ -1,65 +1,51 @@
-import type { Box, Vec2 } from "apeiro";
-import { describe, expect, it } from "vitest";
+import type { Box } from "apeiro";
+import { expect, it } from "vitest";
 
 import { anchorAt, anchoredPoint } from "./comment-anchor";
 
-const boxes: Record<string, Box> = {
-  card: { minX: 100, minY: 100, maxX: 300, maxY: 200 },
-  sticky: { minX: 250, minY: 150, maxX: 400, maxY: 300 },
-};
-
-function inside(box: Box, { x, y }: Vec2) {
-  return x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
+function scene(boxes: Record<string, Box>) {
+  return {
+    getBounds: (id: string) => boxes[id],
+    hitTest: (point: { x: number; y: number }) => {
+      const id = Object.keys(boxes).find((key) => {
+        const box = boxes[key];
+        return (
+          box !== undefined &&
+          point.x >= box.minX &&
+          point.x <= box.maxX &&
+          point.y >= box.minY &&
+          point.y <= box.maxY
+        );
+      });
+      return id ? { id } : undefined;
+    },
+  };
 }
 
-const scene = {
-  getBounds: (id: string) => boxes[id],
-  hitTest: (point: Vec2) =>
-    (["sticky", "card"] as const)
-      .filter((id) => inside(boxes[id] as Box, point))
-      .map((id) => ({ id }) as never)[0],
-};
+const sticky = { minX: 100, minY: 100, maxX: 200, maxY: 200 };
 
-describe("anchorAt", () => {
-  it("привязывает к элементу под точкой со смещением от его угла", () => {
-    expect(anchorAt(scene, { x: 120, y: 130 })).toEqual({
-      elementId: "card",
-      offset: { x: 20, y: 30 },
-    });
-  });
+it("держится за элемент под точкой и едет вместе с ним", () => {
+  const anchor = anchorAt(scene({ sticky }), { x: 120, y: 150 });
 
-  it("вне элементов комментарий свободный", () => {
-    expect(anchorAt(scene, { x: 10, y: 10 })).toBeNull();
+  expect(anchor).toEqual({
+    elementId: "sticky",
+    dx: 20,
+    dy: 50,
+    x: 120,
+    y: 150,
   });
-
-  it("пока точка в своём элементе, не перескакивает на верхний", () => {
-    expect(anchorAt(scene, { x: 280, y: 180 }, "card")?.elementId).toBe("card");
-    expect(anchorAt(scene, { x: 280, y: 180 })?.elementId).toBe("sticky");
-  });
-
-  it("вынесенный за элемент привязывается к тому, что под точкой", () => {
-    expect(anchorAt(scene, { x: 350, y: 250 }, "card")?.elementId).toBe(
-      "sticky",
-    );
-    expect(anchorAt(scene, { x: 500, y: 500 }, "card")).toBeNull();
-  });
+  expect(
+    anchoredPoint(
+      scene({ sticky: { minX: 300, minY: 0, maxX: 400, maxY: 100 } }),
+      anchor,
+    ),
+  ).toEqual({ x: 320, y: 50 });
 });
 
-describe("anchoredPoint", () => {
-  it("следует за элементом и возвращается к запасной точке без него", () => {
-    const anchor = { elementId: "card", offset: { x: 20, y: 30 } };
+it("на пустом месте и после удаления элемента стоит по координатам", () => {
+  const free = anchorAt(scene({ sticky }), { x: 10, y: 10 });
+  const orphan = anchorAt(scene({ sticky }), { x: 120, y: 150 });
 
-    expect(anchoredPoint(scene, { x: 0, y: 0 }, anchor)).toEqual({
-      x: 120,
-      y: 130,
-    });
-    expect(
-      anchoredPoint(
-        scene,
-        { x: 5, y: 6 },
-        { elementId: "gone", offset: { x: 1, y: 1 } },
-      ),
-    ).toEqual({ x: 5, y: 6 });
-    expect(anchoredPoint(scene, { x: 5, y: 6 }, null)).toEqual({ x: 5, y: 6 });
-  });
+  expect(free).toEqual({ elementId: null, dx: 0, dy: 0, x: 10, y: 10 });
+  expect(anchoredPoint(scene({}), orphan)).toEqual({ x: 120, y: 150 });
 });
