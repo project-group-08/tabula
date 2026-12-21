@@ -9,9 +9,9 @@ type Props = Parameters<typeof TopBar>[0];
 function props(overrides: Partial<Props> = {}): Props {
   return {
     title: "Доска",
+    backHref: "/w/7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
     onHistoryToggle: () => undefined,
-    onExport: () => undefined,
-    share: <button type="button">Поделиться</button>,
+    onResolvedCommentsToggle: () => undefined,
     ...overrides,
   };
 }
@@ -31,7 +31,7 @@ describe("TopBar", () => {
     ).toBeInTheDocument();
     expect(bar.getByRole("link", { name: "Ко всем доскам" })).toHaveAttribute(
       "href",
-      "/",
+      "/w/7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
     );
   });
 
@@ -97,7 +97,10 @@ describe("TopBar", () => {
 
   it("открывает экспорт в изображение кнопкой-иконкой", async () => {
     const onExport = vi.fn<() => void>();
-    const { user } = setup({ onExport });
+    const { user } = setup({
+      onExport,
+      share: <button type="button">Поделиться</button>,
+    });
 
     await user.click(
       screen.getByRole("button", { name: "Экспорт в изображение" }),
@@ -118,8 +121,31 @@ describe("TopBar", () => {
     expect(screen.getByText("Нет соединения")).toBeInTheDocument();
   });
 
-  it("выводит переданную кнопку «Поделиться»", () => {
+  it("без экспорта и «Поделиться» не показывает их кнопки", () => {
     setup();
+
+    expect(
+      screen.queryByRole("button", { name: "Экспорт в изображение" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Поделиться" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("открывает список решённых комментариев из меню доски", async () => {
+    const onResolvedCommentsToggle = vi.fn<() => void>();
+    const { user } = setup({ onResolvedCommentsToggle });
+
+    await user.click(screen.getByRole("button", { name: "Меню доски" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Решённые комментарии" }),
+    );
+
+    expect(onResolvedCommentsToggle).toHaveBeenCalledOnce();
+  });
+
+  it("выводит переданную кнопку «Поделиться»", () => {
+    setup({ share: <button type="button">Поделиться</button> });
 
     expect(
       screen.getByRole("button", { name: "Поделиться" }),

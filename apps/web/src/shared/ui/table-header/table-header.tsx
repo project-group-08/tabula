@@ -1,7 +1,7 @@
 export type TableHeaderProps =
   | {
       kind: "trash";
-      labels: { name: string; deletedBy: string; deletedAt: string };
+      labels: { name: string; deletedBy?: string; deletedAt: string };
     }
   | {
       kind: "members";
@@ -11,7 +11,11 @@ export type TableHeaderProps =
 export function TableHeader(props: TableHeaderProps) {
   const labels =
     props.kind === "trash"
-      ? [props.labels.name, props.labels.deletedBy, props.labels.deletedAt]
+      ? [
+          props.labels.name,
+          props.labels.deletedBy,
+          props.labels.deletedAt,
+        ].filter((label) => label !== undefined)
       : [props.labels.member, props.labels.role];
 
   return (
@@ -19,9 +23,11 @@ export function TableHeader(props: TableHeaderProps) {
       <div
         data-slot="table-header"
         className={`text-muted-foreground hidden min-w-0 items-center gap-[var(--space-16)] px-[var(--space-16)] py-[var(--space-8)] [font:var(--type-caption)] @min-[720px]:grid ${
-          props.kind === "trash"
-            ? "@min-[720px]:grid-cols-[minmax(0,1fr)_200px_183px_128px]"
-            : "@min-[720px]:grid-cols-[minmax(0,1fr)_200px_32px]"
+          props.kind === "members"
+            ? "@min-[720px]:grid-cols-[minmax(0,1fr)_200px_32px]"
+            : props.labels.deletedBy === undefined
+              ? "@min-[720px]:grid-cols-[minmax(0,1fr)_183px_128px]"
+              : "@min-[720px]:grid-cols-[minmax(0,1fr)_200px_183px_128px]"
         }`}
       >
         {labels.map((label, index) => (

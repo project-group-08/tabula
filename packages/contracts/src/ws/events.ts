@@ -1,9 +1,14 @@
 import { z } from "zod";
 
-import { BoardIdSchema, VersionIdSchema } from "../common/ids.js";
+import {
+  BoardIdSchema,
+  CommentThreadIdSchema,
+  VersionIdSchema,
+} from "../common/ids.js";
 import { BoardRoleSchema } from "../common/role.js";
 import { UserSummarySchema } from "../common/user.js";
 import { BoardTitleSchema } from "../http/boards.js";
+import { CommentThreadSchema } from "../http/comments.js";
 
 // События проекта в namespace /events (ADR-0021). Документ доски идёт
 // отдельным сокетом Apeiro (ADR-0018).
@@ -57,6 +62,22 @@ export const BoardVersionRestoredSchema = z.object({
 
 export type BoardVersionRestored = z.infer<typeof BoardVersionRestoredSchema>;
 
+// Ветка целиком: клиент кладёт её в кэш через setQueryData.
+export const CommentChangedSchema = z.object({
+  boardId: BoardIdSchema,
+  thread: CommentThreadSchema,
+});
+
+export type CommentChanged = z.infer<typeof CommentChangedSchema>;
+
+// Автор удалил ветку вместе с ответами: клиент убирает её из кэша.
+export const CommentDeletedSchema = z.object({
+  boardId: BoardIdSchema,
+  threadId: CommentThreadIdSchema,
+});
+
+export type CommentDeleted = z.infer<typeof CommentDeletedSchema>;
+
 export interface BoardEventsClientToServerEvents {
   "board:subscribe": (
     message: BoardSubscription,
@@ -70,4 +91,6 @@ export interface BoardEventsServerToClientEvents {
   "board:meta-changed": (message: BoardMetaChanged) => void;
   "board:version-created": (message: BoardVersionCreated) => void;
   "board:version-restored": (message: BoardVersionRestored) => void;
+  "comment:changed": (message: CommentChanged) => void;
+  "comment:deleted": (message: CommentDeleted) => void;
 }

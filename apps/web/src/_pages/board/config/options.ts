@@ -9,8 +9,3 @@ export type IconOption<Value extends string> = LabeledOption<Value> & {
   icon: LucideIcon;
   shortcut?: string;
 };
-
-export type IconOptions<Value extends string> = readonly [
-  IconOption<Value>,
-  ...IconOption<Value>[],
-];

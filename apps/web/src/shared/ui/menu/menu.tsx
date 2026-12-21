@@ -7,7 +7,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 
 const itemClass =
-  "data-[highlighted]:bg-muted box-border flex min-h-[32px] min-w-0 cursor-default items-center gap-[8px] rounded-[var(--radius-sm)] px-[8px] py-[6px] text-left [font:var(--type-body-s)] outline-none select-none data-[disabled]:opacity-50";
+  "data-[highlighted]:bg-muted box-border flex min-h-[32px] min-w-0 cursor-default items-center gap-[10px] rounded-[var(--radius-sm)] px-[8px] py-[6px] text-left [font:var(--type-body-s)] outline-none select-none data-[disabled]:opacity-50";
 
 type ItemContentProps = {
   children?: ReactNode;
@@ -26,13 +26,11 @@ function ItemContent({ children, icon, shortcut }: ItemContentProps) {
           {icon}
         </span>
       )}
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        {children}
-      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
       {shortcut && (
         <span
           aria-hidden="true"
-          className="text-muted-foreground shrink-0 [font:var(--type-mono)]"
+          className="text-muted-foreground ml-auto shrink-0 [font:var(--type-mono)]"
         >
           {shortcut}
         </span>
@@ -84,7 +82,7 @@ function Content({
   className,
   side,
   align = "start",
-  sideOffset = 4,
+  sideOffset = 8,
   ...props
 }: ContentProps) {
   return (
@@ -99,7 +97,7 @@ function Content({
         <BaseMenu.Popup
           {...props}
           className={twMerge(
-            "border-border bg-background text-foreground box-border max-h-[var(--available-height)] w-[192px] max-w-[var(--available-width)] origin-[var(--transform-origin)] overflow-y-auto rounded-[var(--radius-md)] border p-[4px] shadow-[var(--shadow-floating)] outline-none transition-[opacity,scale] duration-150 ease-out data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0 motion-reduce:transition-none",
+            "border-border bg-background text-foreground box-border max-h-[var(--available-height)] min-w-[min(180px,var(--available-width))] max-w-[var(--available-width)] origin-[var(--transform-origin)] overflow-y-auto rounded-[var(--radius-md)] border p-[4px] shadow-[var(--shadow-floating)] outline-none transition-[opacity,scale] duration-150 ease-out data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0 motion-reduce:transition-none",
             className,
           )}
         />
@@ -176,10 +174,13 @@ export function MenuRadioItem({
   const indicator = (
     <span
       aria-hidden="true"
-      className="inline-flex size-[16px] shrink-0 items-center justify-center"
+      className={twMerge(
+        "inline-flex size-[16px] shrink-0 items-center justify-center",
+        checkSide === "right" && !shortcut ? "ml-auto" : undefined,
+      )}
     >
       <BaseMenu.RadioItemIndicator>
-        <Check size={16} strokeWidth={2.25} />
+        <Check size={16} strokeWidth={2} />
       </BaseMenu.RadioItemIndicator>
     </span>
   );
@@ -229,7 +230,10 @@ export function MenuSubTrigger({
         aria-hidden="true"
         size={16}
         strokeWidth={2.25}
-        className="text-muted-foreground shrink-0 rtl:rotate-180"
+        className={twMerge(
+          "text-muted-foreground shrink-0 rtl:rotate-180",
+          !shortcut ? "ml-auto" : undefined,
+        )}
       />
     </BaseMenu.SubmenuTrigger>
   );

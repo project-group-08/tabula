@@ -1,9 +1,5 @@
 import type { AuthSession } from "@tabula/contracts/http/auth";
-import {
-  notifyManager,
-  QueryClient,
-  QueryClientProvider,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -24,6 +20,7 @@ import { WorkspacesPage } from "@/_pages/workspaces";
 import { authSessionQueryOptions } from "@/shared/api";
 
 import { ProtectedLayout } from "./protected-layout";
+import { WorkspaceLayout } from "./workspace-layout";
 
 const replace = vi.hoisted(() => vi.fn<(href: string) => void>());
 const router = { replace };
@@ -31,6 +28,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => router,
   usePathname: () => window.location.pathname,
+  useParams: () => ({}),
+  useSelectedLayoutSegments: () => [],
 }));
 
 const profile = {
@@ -88,7 +87,9 @@ function renderProtected(client = new QueryClient()) {
   const view = render(
     <QueryClientProvider client={client}>
       <ProtectedLayout>
-        <WorkspacesPage />
+        <WorkspaceLayout>
+          <WorkspacesPage />
+        </WorkspaceLayout>
       </ProtectedLayout>
     </QueryClientProvider>,
   );
@@ -115,7 +116,16 @@ it.each(["загрузке", "создании"])(
       http.get("*/api/workspaces", () =>
         action === "загрузке"
           ? expireSession()
-          : HttpResponse.json({ workspaces: [] }),
+          : HttpResponse.json({
+              workspaces: [
+                {
+                  id: "5d2a9c1e-7b3f-4e8a-9c6d-2f1e0a3b4c5d",
+                  name: "Личное пространство",
+                  memberCount: 1,
+                  personal: true,
+                },
+              ],
+            }),
       ),
       http.post("*/api/workspaces", expireSession),
     );
@@ -123,7 +133,12 @@ it.each(["загрузке", "создании"])(
     if (action === "создании") {
       const user = userEvent.setup();
       await user.click(
-        await screen.findByRole("button", { name: "Создать пространство" }),
+        await screen.findByRole("button", {
+          name: "Личное пространство 1 участник",
+        }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Создать пространство" }),
       );
       await user.type(
         screen.getByRole("textbox", { name: "Название" }),
@@ -232,7 +247,9 @@ it("сохраняет состояние открытой страницы пр
 
 it("закрывает открытую страницу после итогового 401 фоновой проверки", async () => {
   const { client } = renderProtected();
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
   let release = () => {};
   const ready = new Promise<void>((resolve) => {
     release = resolve;
@@ -249,11 +266,13 @@ it("закрывает открытую страницу после итогов
   );
   act(returnToVisibleTab);
   await waitFor(() => expect(client.isFetching()).toBe(1));
-  expect(screen.getByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    screen.getByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
   await act(async () => release());
   await waitFor(() => expect(replace).toHaveBeenCalledWith("/?auth=login"));
   expect(
-    screen.queryByRole("heading", { name: "Доски" }),
+    screen.queryByRole("complementary", { name: "Рабочее пространство" }),
   ).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Войти" })).not.toBeInTheDocument();
@@ -266,7 +285,7 @@ it("закрывает открытую страницу после итогов
 });
 
 it.each([200, 401])(
-  "при смене pathname ждёт ответа %i, даже если в кэш записали профиль",
+  "при смене pathname проверяет сессию в фоне и не прячет страницу, ответ %i",
   async (status) => {
     const client = new QueryClient();
     const content = (name: string) => (
@@ -277,7 +296,7 @@ it.each([200, 401])(
       </QueryClientProvider>
     );
     const view = render(content("Старая страница"));
-    expect(await screen.findByText("Старая страница")).toBeVisible();
+    const page = await screen.findByText("Старая страница");
     server.use(http.post("*/api/auth/refresh", unauthorizedResponse));
     const release = holdSession(
       status === 401 ? unauthorizedResponse : undefined,
@@ -287,13 +306,9 @@ it.each([200, 401])(
       window.history.replaceState(null, "", "/another-protected-path");
       view.rerender(content("Новая страница"));
       await waitFor(() => expect(requests).toHaveLength(2));
-      await act(async () => {
-        client.setQueryData(authSessionQueryOptions().queryKey, profile);
-        // Уведомление наблюдателя уже в очереди; ждём его до проверки DOM.
-        await new Promise<void>((resolve) => notifyManager.schedule(resolve));
-      });
-      expect(screen.getByRole("status")).toBeInTheDocument();
-      expect(screen.queryByText("Новая страница")).not.toBeInTheDocument();
+      expect(screen.getByText("Новая страница")).toBe(page);
+      expect(page).toBeVisible();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(replace).not.toHaveBeenCalled();
     } finally {
       await act(async () => release());
@@ -356,7 +371,9 @@ it("показывает загрузку без содержимого защи
   expect(screen.queryByRole("heading")).not.toBeInTheDocument();
 
   release();
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
 });
 
 it("показывает доступный индикатор только после задержки", () => {
@@ -394,7 +411,9 @@ it("не показывает индикатор, если проверка за
 
   release();
   await settleSessionWithFakeTimers(client);
-  expect(screen.getByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    screen.getByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
   await act(() => vi.advanceTimersByTime(250));
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
 });
@@ -402,7 +421,9 @@ it("не показывает индикатор, если проверка за
 it("показывает защищённую страницу после одной проверки сессии", async () => {
   renderProtected();
 
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
   expect(requests).toEqual(["/api/auth/session"]);
   expect(replace).not.toHaveBeenCalled();
 });
@@ -417,7 +438,7 @@ it("оставляет ввод имени открытым после Escape д
 
   const name = await screen.findByRole("textbox", { name: "Имя" });
   expect(
-    screen.queryByRole("heading", { name: "Доски" }),
+    screen.queryByRole("complementary", { name: "Рабочее пространство" }),
   ).not.toBeInTheDocument();
   await waitFor(() => expect(name).toHaveFocus());
   await user.type(name, "Никита");
@@ -429,7 +450,9 @@ it("оставляет ввод имени открытым после Escape д
 
   await user.click(screen.getByRole("button", { name: "Продолжить" }));
 
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
   expect(client.getQueryData(authSessionQueryOptions().queryKey)).toEqual(
     profile,
   );
@@ -448,11 +471,48 @@ it("не показывает страницу из кэша до заверше
   renderProtected(client);
 
   expect(
-    screen.queryByRole("heading", { name: "Доски" }),
+    screen.queryByRole("complementary", { name: "Рабочее пространство" }),
   ).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toBeInTheDocument();
   release();
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
+});
+
+it("забывает данные пространств, когда в сессии оказался другой пользователь", async () => {
+  const client = new QueryClient();
+  client.setQueryData(authSessionQueryOptions().queryKey, {
+    username: "Старый профиль",
+    needsProfile: false,
+    email: "old_email@gmail.ru",
+  });
+  const boardsKey = ["workspace", "w-1", "boards"];
+  const boardKey = ["boards", "b-1", "detail"];
+  client.setQueryData(boardsKey, [{ title: "Чужая доска" }]);
+  client.setQueryData(boardKey, { title: "Чужая доска", role: "owner" });
+
+  renderProtected(client);
+
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
+  expect(client.getQueryData(boardsKey)).toBeUndefined();
+  expect(client.getQueryData(boardKey)).toBeUndefined();
+});
+
+it("сохраняет данные пространств, если пользователь тот же", async () => {
+  const client = new QueryClient();
+  client.setQueryData(authSessionQueryOptions().queryKey, profile);
+  const boardsKey = ["workspace", "w-1", "boards"];
+  client.setQueryData(boardsKey, [{ title: "Своя доска" }]);
+
+  renderProtected(client);
+
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
+  expect(client.getQueryData(boardsKey)).toEqual([{ title: "Своя доска" }]);
 });
 
 it("возвращает ко входу, если сессия закончилась при сохранении имени", async () => {
@@ -484,7 +544,7 @@ it("возвращает ко входу, если сессия закончил
   await waitFor(() => expect(replace).toHaveBeenCalledWith("/?auth=login"));
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("heading", { name: "Доски" }),
+    screen.queryByRole("complementary", { name: "Рабочее пространство" }),
   ).not.toBeInTheDocument();
   expect(
     JSON.parse(window.localStorage.getItem("tabula:auth-return-path") ?? "{}"),
@@ -517,7 +577,7 @@ it("переходит ко входу только после итоговог�
     "/api/auth/refresh",
   ]);
   expect(
-    screen.queryByRole("heading", { name: "Доски" }),
+    screen.queryByRole("complementary", { name: "Рабочее пространство" }),
   ).not.toBeInTheDocument();
   expect(window.localStorage.getItem("tabula:auth-return-path")).not.toMatch(
     /private|secret/,
@@ -575,7 +635,7 @@ it.each(["до", "после"])(
     const link = screen.getByRole("link", { name: "Войти" });
     expect(link).toBeVisible();
     expect(
-      screen.queryByRole("heading", { name: "Доски" }),
+      screen.queryByRole("complementary", { name: "Рабочее пространство" }),
     ).not.toBeInTheDocument();
     expect(replace).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
@@ -606,7 +666,9 @@ it("завершает попытку перехода, если сервер п
   server.use(http.get("*/api/auth/session", () => HttpResponse.json(profile)));
   await act(async () => returnToVisibleTab());
   await settleSessionWithFakeTimers(client);
-  expect(screen.getByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    screen.getByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
   expect(screen.queryByRole("link", { name: "Войти" })).not.toBeInTheDocument();
   expect(replace).toHaveBeenCalledTimes(1);
 
@@ -616,7 +678,7 @@ it("завершает попытку перехода, если сервер п
   expect(replace).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("link", { name: "Войти" })).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("heading", { name: "Доски" }),
+    screen.queryByRole("complementary", { name: "Рабочее пространство" }),
   ).not.toBeInTheDocument();
 });
 
@@ -682,7 +744,9 @@ it("продолжает после существующего refresh, если
   );
   renderProtected();
 
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
   expect(requests).toEqual([
     "/api/auth/session",
     "/api/auth/session",
@@ -740,7 +804,7 @@ it.each(["network", "server", "refresh-network", "refresh-server"])(
       "Не удалось загрузить профиль.",
     );
     expect(
-      screen.queryByRole("heading", { name: "Доски" }),
+      screen.queryByRole("complementary", { name: "Рабочее пространство" }),
     ).not.toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
@@ -751,10 +815,14 @@ it.each(["network", "server", "refresh-network", "refresh-server"])(
     );
     expect(screen.getByRole("status")).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Доски" }),
+      screen.queryByRole("complementary", { name: "Рабочее пространство" }),
     ).not.toBeInTheDocument();
     release();
-    expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+    expect(
+      await screen.findByRole("complementary", {
+        name: "Рабочее пространство",
+      }),
+    ).toBeVisible();
     expect(replace).not.toHaveBeenCalled();
   },
 );
@@ -763,7 +831,11 @@ it.each([500, 401])(
   "скрывает уже открытую страницу после ошибки %i повторной проверки",
   async (status) => {
     const { client } = renderProtected();
-    expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+    expect(
+      await screen.findByRole("complementary", {
+        name: "Рабочее пространство",
+      }),
+    ).toBeVisible();
     server.use(
       http.get("*/api/auth/session", () => new HttpResponse(null, { status })),
       http.post(
@@ -780,7 +852,7 @@ it.each([500, 401])(
       await screen.findByRole(status === 401 ? "status" : "alert"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Доски" }),
+      screen.queryByRole("complementary", { name: "Рабочее пространство" }),
     ).not.toBeInTheDocument();
     expect(replace.mock.calls).toEqual(
       status === 401 ? [["/?auth=login"]] : [],
@@ -813,7 +885,9 @@ it("ошибка сохранения имени не закрывает фор�
     http.patch("*/api/auth/profile", () => HttpResponse.json(profile)),
   );
   await user.click(screen.getByRole("button", { name: "Продолжить" }));
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
 });
 
 it("возвращает после входа в новой вкладке с отдельным QueryClient", async () => {
@@ -854,7 +928,9 @@ it("возвращает после входа в новой вкладке с �
   window.history.replaceState(null, "", "/w");
   server.use(http.get("*/api/auth/session", () => HttpResponse.json(profile)));
   renderProtected(otherTabClient);
-  expect(await screen.findByRole("heading", { name: "Доски" })).toBeVisible();
+  expect(
+    await screen.findByRole("complementary", { name: "Рабочее пространство" }),
+  ).toBeVisible();
 });
 
 it("переходит ко входу даже при недоступном localStorage", async () => {

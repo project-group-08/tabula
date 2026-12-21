@@ -17,7 +17,7 @@ export const ToolButton = React.forwardRef<HTMLButtonElement, ToolButtonProps>(
         ref={ref}
         aria-pressed={selected}
         className={clsx(
-          "text-foreground size-[36px] disabled:opacity-40",
+          "text-foreground size-[36px] disabled:opacity-50",
           selected
             ? "bg-accent-solid text-accent-foreground hover:not-disabled:bg-accent-solid focus-visible:bg-accent-solid"
             : "hover:not-disabled:bg-muted",

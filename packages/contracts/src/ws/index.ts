@@ -21,6 +21,8 @@ export {
   BoardSubscriptionSchema,
   BoardVersionCreatedSchema,
   BoardVersionRestoredSchema,
+  CommentChangedSchema,
+  CommentDeletedSchema,
   type AccessChanged,
   type BoardEventsClientToServerEvents,
   type BoardEventsServerToClientEvents,
@@ -29,4 +31,6 @@ export {
   type BoardSubscriptionReply,
   type BoardVersionCreated,
   type BoardVersionRestored,
+  type CommentChanged,
+  type CommentDeleted,
 } from "./events.js";

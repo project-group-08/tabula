@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { AuthEntry, AuthLink } from "@/features/auth";
 import { ThemeToggle } from "@/features/theme-toggle";
+import { routes } from "@/shared/routes";
 import { buttonVariants } from "@/shared/ui/button";
 import { CheckItem } from "@/shared/ui/check-item";
 import { Faq } from "@/shared/ui/faq";
@@ -49,10 +50,10 @@ function LandingContent() {
           <SiteHeader
             brand={
               <Link
-                href="/"
+                href={routes.root}
                 className={`text-foreground whitespace-nowrap [font:var(--type-heading-3)] ${focus}`}
               >
-                Tabula
+                <span className="font-semibold">Tabula</span>
               </Link>
             }
             navigationLabel="Основная навигация"
@@ -387,7 +388,7 @@ function LandingContent() {
       </div>
 
       <SiteFooter
-        brand="Tabula"
+        brand={<span className="font-semibold">Tabula</span>}
         copyright="© 2026 Tabula. Все права защищены"
       />
     </div>

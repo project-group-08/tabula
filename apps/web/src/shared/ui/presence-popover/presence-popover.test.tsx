@@ -79,8 +79,8 @@ describe("PresencePopover", () => {
     const other = within(dialog).getByRole("button", { name: /Андрей/ });
     expect(current).toBeEnabled();
     expect(other).toBeDisabled();
-    expect(current).toHaveTextContent("Вы");
-    expect(current).toHaveFocus();
+    expect(current).toHaveTextContent("Никита (Вы)");
+    await waitFor(() => expect(current).toHaveFocus());
     await user.keyboard("{Enter}");
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("self");
     await user.click(other);
@@ -112,9 +112,10 @@ describe("PresencePopover", () => {
     expect(within(dialog).getByText("Подсказка")).toBeVisible();
     const row = within(dialog).getByRole("button", { name: /Катя/ });
     expect(row).toBeEnabled();
-    expect(row.querySelector('[aria-hidden="true"][style]')).toHaveAttribute(
+    // Цвет участника — заливка его аватара, как у курсора на холсте.
+    expect(row.querySelector("[style]")).toHaveAttribute(
       "style",
-      "background-color: red;",
+      expect.stringContaining("background-color: red"),
     );
     await user.click(row);
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("other");
@@ -202,10 +203,8 @@ describe("PresencePopover", () => {
           "w-[248px]",
           "max-w-[var(--available-width)]",
         );
-        expect(within(dialog).getByText("Вы")).toHaveClass(
-          "text-accent",
-          "bg-[var(--color-accent-soft)]",
-        );
+        // «(Вы)» — часть имени, без плашки.
+        expect(within(dialog).getByText("Никита (Вы)")).toBeInTheDocument();
         const css = readFileSync("src/_app/styles/globals.css", "utf8");
         expect(css).toContain(
           theme === "light"
@@ -224,7 +223,7 @@ describe("PresencePopover", () => {
     const dialog = await screen.findByRole("dialog", { name: labels.title });
     expect(dialog.querySelector("p")).toBeNull();
   });
-  it("без color не выводит цветную метку участника", async () => {
+  it("без color аватар всё равно цветной: цвет берётся по имени", async () => {
     render(
       <Example
         open
@@ -232,8 +231,22 @@ describe("PresencePopover", () => {
       />,
     );
     const dialog = await screen.findByRole("dialog", { name: labels.title });
-    expect(dialog.querySelector("[style]")).toBeNull();
+    for (const avatar of dialog.querySelectorAll<HTMLElement>("[style]")) {
+      expect(avatar.style.backgroundColor).toMatch(/^rgb\(/);
+    }
+    expect(dialog.querySelectorAll("[style]")).toHaveLength(
+      participants.length,
+    );
   });
+  it("подсвечивает строки при наведении", async () => {
+    render(<Example open />);
+    const dialog = await screen.findByRole("dialog", { name: labels.title });
+
+    for (const row of within(dialog).getAllByRole("button")) {
+      expect(row).toHaveClass("enabled:hover:bg-muted");
+    }
+  });
+
   it("отделяет текущего пользователя от остальных чертой", async () => {
     render(<Example open />);
     const dialog = await screen.findByRole("dialog", { name: labels.title });

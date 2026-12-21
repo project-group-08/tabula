@@ -7,7 +7,6 @@ import { useEffect, useRef } from "react";
 import {
   AuthDialogFrame,
   AuthLink,
-  authHref,
   consumeAuthReturnPath,
 } from "@/features/auth";
 import {
@@ -15,6 +14,7 @@ import {
   authSessionQueryOptions,
   verifyEmailLink,
 } from "@/shared/api";
+import { routes } from "@/shared/routes";
 import { Button } from "@/shared/ui/button";
 
 export function AuthConfirmPage() {
@@ -56,7 +56,7 @@ export function AuthConfirmPage() {
       description={
         invalidLink ? "Запросите новую ссылку для входа." : undefined
       }
-      onClose={() => router.replace(authHref("login"))}
+      onClose={() => router.replace(routes.auth("login"))}
     >
       {invalidLink && (
         <AuthLink mode="login" variant="accent">

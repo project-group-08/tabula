@@ -36,8 +36,9 @@ function mockDatabase(username: string | null = null) {
         .fn<() => Promise<{ count: number }>>()
         .mockResolvedValue({ count: 1 }),
       update: vi
-        .fn<() => Promise<{ username: string; email: string }>>()
+        .fn<() => Promise<{ id: number; username: string; email: string }>>()
         .mockResolvedValue({
+          id: 1,
           username: "Никита",
           email: "user@example.test",
         }),
@@ -208,6 +209,7 @@ it("погашает ссылку и выдаёт сессию только од
     username: null,
     needsProfile: true,
     email: "user@example.test",
+    userId: expect.any(Number),
   });
   expect(database.session.create).toHaveBeenCalledTimes(1);
 
@@ -260,6 +262,7 @@ it("для существующего профиля не запрашивает
     username: "Никита",
     needsProfile: false,
     email: "user@example.test",
+    userId: expect.any(Number),
   });
 });
 
@@ -294,6 +297,7 @@ it("сохраняет имя только с действующим access", as
     username: "Никита",
     needsProfile: false,
     email: "user@example.test",
+    userId: expect.any(Number),
   });
   expect(database.user.update).toHaveBeenCalledTimes(1);
 });

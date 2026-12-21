@@ -225,12 +225,22 @@ export class BoardsService {
       throw notInTrash();
     }
 
-    const { count } = await this.prisma.board.deleteMany({
-      where: { id: board.id, deleted_at: { not: null } },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.asset.updateMany({
+        where: { board_id: board.id, status: "pending" },
+        data: { board_id: null },
+      });
+      await tx.asset.updateMany({
+        where: { board_id: board.id },
+        data: { board_id: null, status: "deleting", deleted_at: new Date() },
+      });
+      const { count } = await tx.board.deleteMany({
+        where: { id: board.id, deleted_at: { not: null } },
+      });
+      if (count === 0) {
+        throw notInTrash();
+      }
     });
-    if (count === 0) {
-      throw notInTrash();
-    }
   }
 
   async getWorkspaceBoardTrash(

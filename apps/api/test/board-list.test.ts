@@ -390,8 +390,20 @@ it("не удаляет доску через маршрут пространс�
   expect(database.boards.get(boardId)?.deleted_at).toBeNull();
 });
 
-it("удаляет доску из корзины навсегда", async () => {
+it("удаляет доску из корзины навсегда и отвязывает её файлы", async () => {
   const database = mockDatabase();
+  database.assets.set("3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c", {
+    id: "3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c",
+    board_id: boardId,
+    uploaded_by: ownerId,
+    mime: "image/png",
+    size_bytes: 68,
+    original_name: "схема.png",
+    path: `boards/${boardId}/3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c`,
+    status: "ready",
+    created_at: new Date("2026-12-06T10:30:00.000Z"),
+    deleted_at: null,
+  });
   app = await setupBoardApp(database);
 
   expect(
@@ -407,6 +419,13 @@ it("удаляет доску из корзины навсегда", async () =>
 
   expect(removed.status).toBe(204);
   expect(database.boards.has(boardId)).toBe(false);
+  expect(
+    database.assets.get("3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c"),
+  ).toMatchObject({
+    board_id: null,
+    status: "deleting",
+    deleted_at: expect.any(Date),
+  });
   const trash = WorkspaceBoardTrashSchema.parse(
     await (await request(`${boardsPath}/trash`)).json(),
   );
