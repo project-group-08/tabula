@@ -13,15 +13,23 @@ import {
   StandardSchemaValidationPipe,
   UseGuards,
 } from "@nestjs/common";
-import { ApiNoContentResponse, ApiOkResponse } from "@nestjs/swagger";
+import {
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+} from "@nestjs/swagger";
+import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import { BoardIdSchema } from "@tabula/contracts/common";
 import {
   BoardSchema,
+  CopyBoardSchema,
   UpdateBoardSchema,
+  type CopyBoard,
   type UpdateBoard,
 } from "@tabula/contracts/http/boards";
 
 import { toUserSummary } from "../../common/user-summary.js";
+import { userThrottle } from "../../common/user-throttle.js";
 import { AuthJsonGuard, AuthOriginGuard } from "../auth/auth-request.guard.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { SessionUser } from "../auth/session-request.js";
@@ -32,6 +40,8 @@ import {
   CurrentBoard,
 } from "./access/board-access.guard.js";
 import { type BoardAccess, BoardsService, toBoard } from "./boards.service.js";
+
+const copyThrottle = userThrottle(30);
 
 @Controller("boards")
 export class BoardsController {
@@ -56,6 +66,25 @@ export class BoardsController {
     body: UpdateBoard,
   ) {
     return this.boards.rename(access, body.title);
+  }
+
+  @Post(":boardId/copy")
+  @UseGuards(
+    AuthOriginGuard,
+    AuthJsonGuard,
+    SessionGuard,
+    BoardAccessGuard,
+    ThrottlerGuard,
+  )
+  @Throttle(copyThrottle)
+  @Header("Cache-Control", "no-store")
+  @ApiCreatedResponse({ standardSchema: BoardSchema })
+  copy(
+    @CurrentBoard() access: BoardAccess,
+    @Body({ schema: CopyBoardSchema, pipes: [StandardSchemaValidationPipe] })
+    body: CopyBoard,
+  ) {
+    return this.boards.copy(access, body);
   }
 
   @Delete(":boardId")

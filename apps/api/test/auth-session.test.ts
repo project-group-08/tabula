@@ -75,6 +75,7 @@ function mockDatabase(username: string | null = null) {
 
 async function setup(database: ReturnType<typeof mockDatabase>) {
   vi.stubEnv("APP_URL", appOrigin);
+  vi.stubEnv("REDIS_URL", "");
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PrismaService)
     .useValue(database)

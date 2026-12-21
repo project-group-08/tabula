@@ -5,6 +5,7 @@ import { Test } from "@nestjs/testing";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AppModule } from "../src/app.module.js";
+import { BoardAccessNotifier } from "../src/modules/boards/access/board-access.notifier.js";
 import { WorkspacesService } from "../src/modules/workspaces/workspaces.service.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 
@@ -12,7 +13,7 @@ const accessToken = randomBytes(32).toString("base64url");
 const workspaceId = "8aee5cc0-dedf-4ced-8f91-79c2fd3bbf34";
 
 function mockDatabase() {
-  return {
+  const client = {
     session: {
       findUnique: vi
         .fn<
@@ -32,11 +33,19 @@ function mockDatabase() {
       deleteMany: vi.fn<() => Promise<{ count: number }>>(),
       findUnique: vi.fn<() => Promise<unknown>>(),
     },
+    board: {
+      findMany: vi.fn<() => Promise<{ id: string }[]>>().mockResolvedValue([]),
+    },
+    $queryRaw: vi.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
+  };
+  return {
+    ...client,
+    $transaction: <T>(run: (tx: typeof client) => Promise<T>) => run(client),
   };
 }
 
 function mockServiceDatabase() {
-  return {
+  const client = {
     workspace: {
       create: vi.fn<() => Promise<unknown>>(),
       updateManyAndReturn: vi.fn<() => Promise<unknown[]>>(),
@@ -45,10 +54,19 @@ function mockServiceDatabase() {
       deleteMany: vi.fn<() => Promise<{ count: number }>>(),
       findUnique: vi.fn<() => Promise<unknown>>(),
     },
+    board: {
+      findMany: vi.fn<() => Promise<{ id: string }[]>>().mockResolvedValue([]),
+    },
+    $queryRaw: vi.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
+  };
+  return {
+    ...client,
+    $transaction: <T>(run: (tx: typeof client) => Promise<T>) => run(client),
   };
 }
 
 async function setup(database: ReturnType<typeof mockDatabase>) {
+  vi.stubEnv("REDIS_URL", "");
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PrismaService)
     .useValue(database)
@@ -74,15 +92,20 @@ async function setup(database: ReturnType<typeof mockDatabase>) {
 }
 
 async function setupService(database: ReturnType<typeof mockServiceDatabase>) {
+  const notifier = {
+    boardDeleted: vi.fn<BoardAccessNotifier["boardDeleted"]>(),
+  };
   const serviceModule = await Test.createTestingModule({
     providers: [
       WorkspacesService,
       { provide: PrismaService, useValue: database },
+      { provide: BoardAccessNotifier, useValue: notifier },
     ],
   }).compile();
 
   return {
     service: serviceModule.get(WorkspacesService),
+    notifier,
     close: () => serviceModule.close(),
   };
 }
@@ -95,6 +118,7 @@ afterEach(async () => {
   await serviceHarness?.close();
   app = undefined;
   serviceHarness = undefined;
+  vi.unstubAllEnvs();
 });
 
 it("создаёт workspace через POST и привязывает владельца из сессии", async () => {
@@ -447,6 +471,31 @@ it("сервис удаляет workspace владельцу", async () => {
     },
   });
   expect(database.workspace.findUnique).not.toHaveBeenCalled();
+});
+
+it("сервис закрывает доски удалённого пространства и не трогает их при отказе", async () => {
+  const database = mockServiceDatabase();
+  database.board.findMany.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+  database.workspace.deleteMany.mockResolvedValueOnce({ count: 1 });
+  serviceHarness = await setupService(database);
+
+  await serviceHarness.service.removeWorkspace(workspaceId, 7);
+
+  expect(serviceHarness.notifier.boardDeleted.mock.calls).toEqual([
+    ["a"],
+    ["b"],
+  ]);
+
+  database.workspace.deleteMany.mockResolvedValueOnce({ count: 0 });
+  database.workspace.findUnique.mockResolvedValue({
+    id: workspaceId,
+    personal_user_id: null,
+  });
+  serviceHarness.notifier.boardDeleted.mockClear();
+  await expect(
+    serviceHarness.service.removeWorkspace(workspaceId, 7),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(serviceHarness.notifier.boardDeleted).not.toHaveBeenCalled();
 });
 
 it("сервис возвращает 404 при удалении отсутствующего workspace", async () => {

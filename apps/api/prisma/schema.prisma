@@ -16,12 +16,14 @@ model User {
   updated_at        DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
   sessions              Session[]
-  personal_workspace    Workspace?        @relation("PersonalWorkspace")
-  created_workspaces    Workspace[]       @relation("WorkspaceCreator")
+  personal_workspace    Workspace?           @relation("PersonalWorkspace")
+  created_workspaces    Workspace[]          @relation("WorkspaceCreator")
   workspace_memberships WorkspaceMember[]
   board_memberships     BoardMember[]
-  created_boards        Board[]           @relation("BoardCreator")
-  deleted_boards        Board[]           @relation("BoardDeleter")
+  created_boards        Board[]              @relation("BoardCreator")
+  deleted_boards        Board[]              @relation("BoardDeleter")
+  authored_versions     BoardVersion[]
+  version_edits         BoardVersionEditor[]
 
   @@map("users")
 }
@@ -131,16 +133,19 @@ model Board {
   id           String    @id @default(uuid()) @db.Uuid
   workspace_id String    @db.Uuid
   title        String    @db.VarChar(255)
+  snapshot     Bytes?    @db.ByteA
   created_by   Int
   created_at   DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
   updated_at   DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @updatedAt @db.Timestamp(6)
   deleted_by   Int?
   deleted_at   DateTime? @db.Timestamp(6)
 
-  workspace Workspace     @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
-  creator   User          @relation("BoardCreator", fields: [created_by], references: [id])
-  deleter   User?         @relation("BoardDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  workspace Workspace      @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  creator   User           @relation("BoardCreator", fields: [created_by], references: [id])
+  deleter   User?          @relation("BoardDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
   members   BoardMember[]
+  updates   BoardUpdate[]
+  versions  BoardVersion[]
 
   @@index([workspace_id, deleted_at])
   @@map("boards")
@@ -159,4 +164,43 @@ model BoardMember {
   @@id([board_id, user_id])
   @@index([user_id])
   @@map("board_members")
+}
+
+model BoardUpdate {
+  id         BigInt   @id @default(autoincrement())
+  board_id   String   @db.Uuid
+  data       Bytes    @db.ByteA
+  created_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+
+  board Board @relation(fields: [board_id], references: [id], onDelete: Cascade)
+
+  @@index([board_id, id])
+  @@map("board_updates")
+}
+
+model BoardVersion {
+  id         String   @id @default(uuid()) @db.Uuid
+  board_id   String   @db.Uuid
+  snapshot   Bytes    @db.ByteA
+  author_id  Int?
+  created_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+
+  board   Board                @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  author  User?                @relation(fields: [author_id], references: [id], onDelete: SetNull)
+  editors BoardVersionEditor[]
+
+  @@index([board_id, created_at(sort: Desc), id(sort: Desc)])
+  @@map("board_versions")
+}
+
+model BoardVersionEditor {
+  version_id String @db.Uuid
+  user_id    Int
+  edits      Int
+
+  version BoardVersion @relation(fields: [version_id], references: [id], onDelete: Cascade)
+  user    User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([version_id, user_id])
+  @@map("board_version_editors")
 }

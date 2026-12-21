@@ -74,6 +74,12 @@ export class SessionService {
   }
 
   async requireUser(accessToken: string | undefined) {
+    return (await this.requireSession(accessToken)).user;
+  }
+
+  // Для долгих подключений (сокеты): id сессии не меняется при обновлении токенов,
+  // поэтому по нему можно позже проверить, что из сессии не вышли.
+  async requireSession(accessToken: string | undefined) {
     if (!accessToken) {
       throw new UnauthorizedException("Сессия истекла");
     }
@@ -84,14 +90,31 @@ export class SessionService {
         access_expires_at: { gt: new Date() },
         revoked_at: null,
       },
-      select: { user: { select: { id: true, username: true, email: true } } },
+      select: {
+        id: true,
+        refresh_expires_at: true,
+        user: { select: { id: true, username: true, email: true } },
+      },
     });
 
     if (!session) {
       throw new UnauthorizedException("Сессия истекла");
     }
 
-    return session.user;
+    return session;
+  }
+
+  // Сессия жива, пока её не отозвали и можно обновить токены.
+  async activeUntil(sessionId: bigint) {
+    const session = await this.prisma.session.findFirst({
+      where: {
+        id: sessionId,
+        revoked_at: null,
+        refresh_expires_at: { gt: new Date() },
+      },
+      select: { refresh_expires_at: true },
+    });
+    return session?.refresh_expires_at ?? null;
   }
 
   async revoke(
