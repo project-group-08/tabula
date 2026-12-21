@@ -59,10 +59,10 @@ function mockDatabase(username: string | null = null) {
         .mockResolvedValue({
           user: { id: 1, username, email: "user@example.test" },
         }),
-      updateMany: vi
-        .fn<() => Promise<{ count: number }>>()
-        .mockResolvedValueOnce({ count: 1 })
-        .mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: vi
+        .fn<() => Promise<{ id: bigint }[]>>()
+        .mockResolvedValueOnce([{ id: 1n }])
+        .mockResolvedValue([]),
     },
   };
 
@@ -174,7 +174,7 @@ it("отклоняет обновление, выход и изменение п
   expect(
     responses.flatMap((response) => response.headers.getSetCookie()),
   ).toEqual([]);
-  expect(database.session.updateMany).not.toHaveBeenCalled();
+  expect(database.session.updateManyAndReturn).not.toHaveBeenCalled();
   expect(database.session.findUnique).not.toHaveBeenCalled();
   expect(database.user.update).not.toHaveBeenCalled();
 });
@@ -313,7 +313,7 @@ it("при выходе отзывает сессию и очищает обе c
   );
 
   expect(response.status).toBe(204);
-  expect(database.session.updateMany).toHaveBeenCalledTimes(1);
+  expect(database.session.updateManyAndReturn).toHaveBeenCalledTimes(1);
   expect(response.headers.getSetCookie()).toHaveLength(2);
   expect(
     response.headers
@@ -332,7 +332,8 @@ it("отзывает обновлённую сессию, если выход о
   expect(newCookie?.startsWith(`tabula_refresh=${token}.`)).toBe(true);
   await app.request("logout", "POST", undefined, cookie);
 
-  expect(database.session.updateMany).toHaveBeenLastCalledWith({
+  expect(database.session.updateManyAndReturn).toHaveBeenLastCalledWith({
+    select: { id: true },
     where: {
       revoked_at: null,
       OR: [

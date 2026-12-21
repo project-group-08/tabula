@@ -19,7 +19,9 @@ export class SessionGuard implements CanActivate {
       ACCESS_COOKIE,
     );
 
-    request.user = await this.sessions.requireUser(accessToken);
+    const session = await this.sessions.requireSession(accessToken);
+    request.user = session.user;
+    request.sessionId = session.id;
     return true;
   }
 }

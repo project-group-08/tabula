@@ -27,7 +27,10 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-import { BoardEventsService } from "../events/board-events.service.js";
+import {
+  BoardEventsService,
+  type ResolveSocketRole,
+} from "../events/board-events.service.js";
 import { BoardCluster } from "./board-cluster.js";
 import { BoardDocumentStore } from "./board-document.store.js";
 import { BoardRoom } from "./board-room.js";
@@ -293,6 +296,27 @@ export class BoardRoomsService {
       "Доступ к доске закрыт",
       (socket) => socket.data.user.id === userId,
     );
+  }
+
+  async refreshAccess(
+    boardIds: string[],
+    resolve: ResolveSocketRole,
+    userId?: number,
+  ) {
+    if (!this.server || !boardIds.length) return;
+    const sockets = await this.server
+      .in(boardIds.map(boardChannel))
+      .fetchSockets();
+    for (const socket of sockets) {
+      if (userId !== undefined && socket.data.user.id !== userId) continue;
+      const id = boardIds.find((boardId) =>
+        socket.rooms.has(boardChannel(boardId)),
+      );
+      if (id && !(await resolve(socket.data, id))) {
+        socket.emit("apeiro:error", "Доступ к доске закрыт");
+        socket.disconnect(false);
+      }
+    }
   }
 
   disconnectAll(boardId: string, reason: string) {

@@ -3,6 +3,7 @@ import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { createAuthToken, hashAuthToken } from "./auth-token.js";
+import { SessionLinks } from "./session-links.js";
 
 const ACCESS_TTL = 15 * 60_000;
 const REFRESH_TTL = 30 * 24 * 60 * 60_000;
@@ -32,7 +33,10 @@ export type SessionCredentials = ReturnType<typeof issueCredentials>["cookies"];
 
 @Injectable()
 export class SessionService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(SessionLinks) private readonly links: SessionLinks,
+  ) {}
 
   async create(tx: Prisma.TransactionClient, userId: number, now: Date) {
     const family = createAuthToken();
@@ -57,7 +61,8 @@ export class SessionService {
       now,
       refreshFamily(refreshToken),
     );
-    const { count } = await this.prisma.session.updateMany({
+    const [session] = await this.prisma.session.updateManyAndReturn({
+      select: { id: true },
       where: {
         refresh_token_hash: hashAuthToken(refreshToken),
         refresh_expires_at: { gt: now },
@@ -66,10 +71,10 @@ export class SessionService {
       data,
     });
 
-    if (count === 0) {
+    if (!session) {
       throw new UnauthorizedException("Сессия истекла");
     }
-
+    await this.links.expire(session.id, cookies.refreshExpiresAt);
     return cookies;
   }
 
@@ -88,6 +93,7 @@ export class SessionService {
       where: {
         access_token_hash: hashAuthToken(accessToken),
         access_expires_at: { gt: new Date() },
+        refresh_expires_at: { gt: new Date() },
         revoked_at: null,
       },
       select: {
@@ -132,10 +138,14 @@ export class SessionService {
     }
 
     if (credentials.length > 0) {
-      await this.prisma.session.updateMany({
+      const sessions = await this.prisma.session.updateManyAndReturn({
+        select: { id: true },
         where: { revoked_at: null, OR: credentials },
         data: { revoked_at: new Date() },
       });
+      await Promise.all(
+        sessions.map(({ id }) => this.links.expire(id, new Date(0))),
+      );
     }
   }
 }

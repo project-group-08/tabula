@@ -5,6 +5,7 @@ export type SessionUser = {
 };
 
 export type SessionRequest = {
+  sessionId: bigint;
   headers: {
     cookie?: string;
   };

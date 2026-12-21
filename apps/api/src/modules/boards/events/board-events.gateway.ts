@@ -67,6 +67,23 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
 
   handleConnection(socket: EventsSocket) {
     this.auth.watch(socket, () => undefined);
+    // Если межсерверное уведомление потерялось, пассивная подписка тоже
+    // должна закончиться. В отличие от документа у неё нет входящих правок.
+    const timer = setInterval(() => {
+      for (const room of socket.rooms) {
+        const match = /^board:([0-9a-f-]{36})$/.exec(room);
+        const boardId = match?.[1];
+        if (!boardId || socket.rooms.has(boardEventsPendingRoom(boardId)))
+          continue;
+        void this.boards.getSocketAccess(socket.data, boardId).catch(() => {
+          if (!socket.rooms.has(room)) return;
+          socket.emit("access:changed", { boardId, role: null });
+          void socket.leave(room);
+        });
+      }
+    }, 30000);
+    timer.unref();
+    socket.once("disconnect", () => clearInterval(timer));
     const limiter = new RateLimiter(SUBSCRIBES_PER_SECOND, SUBSCRIBES_BURST);
     const pending = new Map<string, PendingSubscribes>();
     socket.on("board:subscribe", (raw, reply) => {
@@ -139,14 +156,14 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
     const channel = boardEventsChannel(boardId);
     const pendingRoom = boardEventsPendingRoom(boardId);
     try {
-      await this.boards.getAccess(socket.data.user, boardId);
+      await this.boards.getSocketAccess(socket.data, boardId);
       if (subscribes.cancelled) {
         return { ok: false, error: "Подписку отменили" };
       }
       const joined = socket.rooms.has(channel);
       await socket.join(joined ? channel : [channel, pendingRoom]);
       const { role } = await this.boards
-        .getAccess(socket.data.user, boardId)
+        .getSocketAccess(socket.data, boardId)
         .catch(async (error: unknown) => {
           if (
             !subscribes.cancelled &&

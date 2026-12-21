@@ -45,7 +45,7 @@ export class FilesService {
   ) {}
 
   async upload(
-    { user, board }: BoardAccess,
+    { user, board, sessionId }: BoardAccess,
     file: UploadedFile,
   ): Promise<BoardFile> {
     try {
@@ -66,7 +66,7 @@ export class FilesService {
       );
 
       const record = await this.boards
-        .getAccess(user, board.id)
+        .getAccess(user, board.id, sessionId)
         .then(({ role }) => {
           if (!canEditBoard(role)) {
             throw new ForbiddenException("Недостаточно прав на доске");

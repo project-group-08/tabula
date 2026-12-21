@@ -70,6 +70,30 @@ export class BoardEventsService {
     }
   }
 
+  async refreshAccess(
+    boardIds: string[],
+    resolve: ResolveSocketRole,
+    userId?: number,
+  ) {
+    if (!this.namespace || !boardIds.length) return;
+    const sockets = await this.namespace
+      .in(boardIds.map(boardEventsChannel))
+      .fetchSockets();
+    for (const socket of sockets) {
+      if (userId !== undefined && socket.data.user.id !== userId) continue;
+      for (const boardId of boardIds) {
+        const channel = boardEventsChannel(boardId);
+        if (!socket.rooms.has(channel)) continue;
+        const role = await resolve(socket.data, boardId);
+        socket.emit("access:changed", { boardId, role });
+        if (!role) {
+          socket.leave(channel);
+          socket.leave(boardEventsPendingRoom(boardId));
+        }
+      }
+    }
+  }
+
   notifyBoardDeleted(boardId: string) {
     const channel = boardEventsChannel(boardId);
     this.namespace?.to(channel).emit("access:changed", { boardId, role: null });
@@ -78,3 +102,8 @@ export class BoardEventsService {
       .socketsLeave([channel, boardEventsPendingRoom(boardId)]);
   }
 }
+
+export type ResolveSocketRole = (
+  data: SocketUserData,
+  boardId: string,
+) => Promise<BoardRole | null>;
