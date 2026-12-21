@@ -5,6 +5,9 @@ import { Test } from "@nestjs/testing";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AppModule } from "../src/app.module.js";
+import { BoardAccessNotifier } from "../src/modules/boards/access/board-access.notifier.js";
+import { AssetsService } from "../src/modules/files/assets.service.js";
+import { FileStorage } from "../src/modules/files/file-storage.js";
 import { WorkspacesService } from "../src/modules/workspaces/workspaces.service.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 
@@ -12,7 +15,7 @@ const accessToken = randomBytes(32).toString("base64url");
 const workspaceId = "8aee5cc0-dedf-4ced-8f91-79c2fd3bbf34";
 
 function mockDatabase() {
-  return {
+  const client = {
     session: {
       findUnique: vi
         .fn<
@@ -32,11 +35,24 @@ function mockDatabase() {
       deleteMany: vi.fn<() => Promise<{ count: number }>>(),
       findUnique: vi.fn<() => Promise<unknown>>(),
     },
+    asset: {
+      updateMany: vi
+        .fn<() => Promise<{ count: number }>>()
+        .mockResolvedValue({ count: 0 }),
+    },
+    board: {
+      findMany: vi.fn<() => Promise<{ id: string }[]>>().mockResolvedValue([]),
+    },
+    $queryRaw: vi.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
+  };
+  return {
+    ...client,
+    $transaction: <T>(run: (tx: typeof client) => Promise<T>) => run(client),
   };
 }
 
 function mockServiceDatabase() {
-  return {
+  const client = {
     workspace: {
       create: vi.fn<() => Promise<unknown>>(),
       updateManyAndReturn: vi.fn<() => Promise<unknown[]>>(),
@@ -45,10 +61,24 @@ function mockServiceDatabase() {
       deleteMany: vi.fn<() => Promise<{ count: number }>>(),
       findUnique: vi.fn<() => Promise<unknown>>(),
     },
+    asset: {
+      updateMany: vi
+        .fn<() => Promise<{ count: number }>>()
+        .mockResolvedValue({ count: 0 }),
+    },
+    board: {
+      findMany: vi.fn<() => Promise<{ id: string }[]>>().mockResolvedValue([]),
+    },
+    $queryRaw: vi.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
+  };
+  return {
+    ...client,
+    $transaction: <T>(run: (tx: typeof client) => Promise<T>) => run(client),
   };
 }
 
 async function setup(database: ReturnType<typeof mockDatabase>) {
+  vi.stubEnv("REDIS_URL", "");
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PrismaService)
     .useValue(database)
@@ -74,15 +104,22 @@ async function setup(database: ReturnType<typeof mockDatabase>) {
 }
 
 async function setupService(database: ReturnType<typeof mockServiceDatabase>) {
+  const notifier = {
+    boardDeleted: vi.fn<BoardAccessNotifier["boardDeleted"]>(),
+  };
   const serviceModule = await Test.createTestingModule({
     providers: [
       WorkspacesService,
+      AssetsService,
       { provide: PrismaService, useValue: database },
+      { provide: FileStorage, useValue: {} },
+      { provide: BoardAccessNotifier, useValue: notifier },
     ],
   }).compile();
 
   return {
     service: serviceModule.get(WorkspacesService),
+    notifier,
     close: () => serviceModule.close(),
   };
 }
@@ -95,6 +132,7 @@ afterEach(async () => {
   await serviceHarness?.close();
   app = undefined;
   serviceHarness = undefined;
+  vi.unstubAllEnvs();
 });
 
 it("создаёт workspace через POST и привязывает владельца из сессии", async () => {
@@ -147,6 +185,7 @@ it("возвращает workspace пользователя через GET", asy
       id: workspaceId,
       name: "Команда",
       personal_user_id: null,
+      logo_asset_id: null,
       _count: { members: 3 },
     },
   ];
@@ -163,6 +202,7 @@ it("возвращает workspace пользователя через GET", asy
         name: "Команда",
         memberCount: 3,
         personal: false,
+        logoUrl: null,
       },
     ],
   });
@@ -173,6 +213,7 @@ it("возвращает workspace пользователя через GET", asy
       id: true,
       name: true,
       personal_user_id: true,
+      logo_asset_id: true,
       _count: { select: { members: true } },
     },
   });
@@ -216,6 +257,7 @@ it("отклоняет PATCH с некорректным UUID и не вызыв
 it("удаляет workspace через DELETE с ответом 204", async () => {
   const database = mockDatabase();
   database.workspace.deleteMany.mockResolvedValue({ count: 1 });
+  database.workspace.findFirst.mockResolvedValue({ logo: null });
   app = await setup(database);
 
   const response = await app.request(`/workspaces/${workspaceId}`, "DELETE");
@@ -367,6 +409,7 @@ it("сервис выбирает только workspace пользовател�
       id: workspaceId,
       name: "Команда",
       personal_user_id: null,
+      logo_asset_id: null,
       _count: { members: 2 },
     },
   ];
@@ -380,6 +423,7 @@ it("сервис выбирает только workspace пользовател�
         name: "Команда",
         memberCount: 2,
         personal: false,
+        logoUrl: null,
       },
     ],
   });
@@ -390,6 +434,7 @@ it("сервис выбирает только workspace пользовател�
       id: true,
       name: true,
       personal_user_id: true,
+      logo_asset_id: true,
       _count: { select: { members: true } },
     },
   });
@@ -404,18 +449,21 @@ it("сервис ставит личное пространство пользо
       id: workspaceId,
       name: "Команда",
       personal_user_id: null,
+      logo_asset_id: null,
       _count: { members: 3 },
     },
     {
       id: otherPersonalId,
       name: "Личное пространство",
       personal_user_id: 8,
+      logo_asset_id: null,
       _count: { members: 2 },
     },
     {
       id: personalId,
       name: "Личное пространство",
       personal_user_id: 7,
+      logo_asset_id: null,
       _count: { members: 1 },
     },
   ]);
@@ -433,6 +481,7 @@ it("сервис ставит личное пространство пользо
 it("сервис удаляет workspace владельцу", async () => {
   const database = mockServiceDatabase();
   database.workspace.deleteMany.mockResolvedValue({ count: 1 });
+  database.workspace.findFirst.mockResolvedValue({ logo: null });
   serviceHarness = await setupService(database);
 
   await expect(
@@ -447,6 +496,45 @@ it("сервис удаляет workspace владельцу", async () => {
     },
   });
   expect(database.workspace.findUnique).not.toHaveBeenCalled();
+});
+
+it("сервис закрывает доски удалённого пространства и не трогает их при отказе", async () => {
+  const database = mockServiceDatabase();
+  database.workspace.findFirst.mockResolvedValue({ logo: null });
+  database.board.findMany.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+  database.workspace.deleteMany.mockResolvedValueOnce({ count: 1 });
+  serviceHarness = await setupService(database);
+
+  await serviceHarness.service.removeWorkspace(workspaceId, 7);
+
+  expect(serviceHarness.notifier.boardDeleted.mock.calls).toEqual([
+    ["a"],
+    ["b"],
+  ]);
+
+  database.workspace.deleteMany.mockResolvedValueOnce({ count: 0 });
+  database.workspace.findUnique.mockResolvedValue({
+    id: workspaceId,
+    personal_user_id: null,
+  });
+  serviceHarness.notifier.boardDeleted.mockClear();
+  await expect(
+    serviceHarness.service.removeWorkspace(workspaceId, 7),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(serviceHarness.notifier.boardDeleted).not.toHaveBeenCalled();
+});
+
+it("сервис читает логотип удаляемого пространства под блокировкой строки", async () => {
+  const database = mockServiceDatabase();
+  database.workspace.findFirst.mockResolvedValue({ logo: null });
+  database.workspace.deleteMany.mockResolvedValue({ count: 1 });
+  serviceHarness = await setupService(database);
+
+  await serviceHarness.service.removeWorkspace(workspaceId, 7);
+
+  const [locked] = database.$queryRaw.mock.invocationCallOrder;
+  const [read] = database.workspace.findFirst.mock.invocationCallOrder;
+  expect(locked).toBeLessThan(read!);
 });
 
 it("сервис возвращает 404 при удалении отсутствующего workspace", async () => {

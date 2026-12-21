@@ -17,7 +17,12 @@ describe("EditLockLabel", () => {
     const label = screen.getByText("Катя редактирует").parentElement!;
     const icon = container.querySelector("svg")!;
     expect(label.tagName).toBe("SPAN");
-    expect(label).toHaveClass("bg-[var(--color-success)]", "text-background");
+    expect(label).toHaveClass(
+      "bg-[var(--color-success)]",
+      "text-background",
+      // Как у подписи с именем у курсора Apeiro.
+      "rounded-[7px]",
+    );
     expect(label).not.toHaveAttribute("role");
     expect(label).not.toHaveAttribute("aria-live");
     expect(label).not.toHaveAttribute("tabindex");

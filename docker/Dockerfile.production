@@ -22,4 +22,5 @@ RUN set -eu; \
     ln -s "/workspace/$entry/server.js" /workspace/web-server.js
 
 ENV NODE_ENV=production
+RUN mkdir -p /var/lib/tabula/files && chown node:node /var/lib/tabula/files
 USER node

@@ -31,6 +31,21 @@ describe("TableHeader", () => {
     );
   });
 
+  it("drops the deleted-by column when its label is not supplied", () => {
+    const { container } = render(
+      <TableHeader
+        kind="trash"
+        labels={{ name: "Название", deletedAt: "Удалена" }}
+      />,
+    );
+    const header = container.querySelector('[data-slot="table-header"]');
+    expect(header?.children).toHaveLength(3);
+    expect(header?.children[1]).toHaveTextContent("Удалена");
+    expect(header).toHaveClass(
+      "@min-[720px]:grid-cols-[minmax(0,1fr)_183px_128px]",
+    );
+  });
+
   it("renders member labels and retains long values with wrapping", () => {
     const longLabel = "ДлиннаяПодписьБезПробелов".repeat(8);
     const { container } = render(

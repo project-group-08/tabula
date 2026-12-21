@@ -1,6 +1,12 @@
 "use client";
 
-import { ArrowLeft, EllipsisVertical, History, ImageDown } from "lucide-react";
+import {
+  ArrowLeft,
+  EllipsisVertical,
+  History,
+  ImageDown,
+  MessageCircleCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -8,47 +14,59 @@ import { IconButton } from "@/shared/ui/icon-button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/shared/ui/menu";
 import { Tooltip } from "@/shared/ui/tooltip";
 
-import { iconProps, menuIconProps } from "../../config/icons";
-
 export function TopBar({
   title,
+  backHref,
   onRename,
   onHistoryToggle,
+  onResolvedCommentsToggle,
   onExport,
   share,
   presence,
   status,
 }: {
   title: string;
+  backHref: string;
   onRename?: (title: string) => void;
   onHistoryToggle: () => void;
-  onExport: () => void;
-  share: ReactNode;
+  onResolvedCommentsToggle: () => void;
+  // Экспорта, «Поделиться» и списка участников пока нет на этой доске: их части
+  // показываются, только когда переданы.
+  onExport?: () => void;
+  share?: ReactNode;
   presence?: ReactNode;
   status?: ReactNode;
 }) {
   return (
     <>
-      <div className="absolute top-[var(--space-16)] left-[var(--space-16)] flex max-w-[calc(50%-var(--space-16))] items-center gap-[8px]">
+      <div className="absolute top-[var(--space-16)] left-[var(--space-16)] z-20 flex max-w-[calc(50%-var(--space-16))] items-center gap-[8px]">
         <BoardBar
           title={title}
+          backHref={backHref}
           onRename={onRename}
-          menu={<BoardMenu onHistoryToggle={onHistoryToggle} />}
+          menu={
+            <BoardMenu
+              onHistoryToggle={onHistoryToggle}
+              onResolvedCommentsToggle={onResolvedCommentsToggle}
+            />
+          }
         />
-        <div className="border-border bg-background box-border flex shrink-0 rounded-[var(--radius-md)] border p-[3px]">
-          <Tooltip label="Экспорт в изображение" side="bottom">
-            <IconButton
-              aria-label="Экспорт в изображение"
-              className="text-foreground hover:not-disabled:bg-muted size-[36px]"
-              onClick={onExport}
-            >
-              <ImageDown strokeWidth={1.5} />
-            </IconButton>
-          </Tooltip>
-        </div>
+        {onExport && (
+          <div className="border-border bg-background box-border flex shrink-0 rounded-[var(--radius-md)] border p-[3px]">
+            <Tooltip label="Экспорт в изображение" side="bottom">
+              <IconButton
+                aria-label="Экспорт в изображение"
+                className="text-foreground hover:not-disabled:bg-muted size-[36px]"
+                onClick={onExport}
+              >
+                <ImageDown strokeWidth={1.5} />
+              </IconButton>
+            </Tooltip>
+          </div>
+        )}
         {status}
       </div>
-      <div className="absolute top-[var(--space-16)] right-[var(--space-16)] flex items-center gap-[8px]">
+      <div className="absolute top-[var(--space-16)] right-[var(--space-16)] z-20 flex items-center gap-[8px]">
         {presence}
         {share}
       </div>
@@ -58,10 +76,12 @@ export function TopBar({
 
 function BoardBar({
   title,
+  backHref,
   onRename,
   menu,
 }: {
   title: string;
+  backHref: string;
   onRename?: (title: string) => void;
   menu: ReactNode;
 }) {
@@ -72,11 +92,11 @@ function BoardBar({
     >
       <Tooltip label="Ко всем доскам" side="bottom">
         <Link
-          href="/"
+          href={backHref}
           aria-label="Ко всем доскам"
           className="text-foreground hover:bg-muted inline-flex size-[36px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] focus-visible:shadow-[var(--shadow-focus)] focus-visible:outline-2 focus-visible:outline-transparent"
         >
-          <ArrowLeft aria-hidden="true" {...iconProps} />
+          <ArrowLeft aria-hidden="true" size={16} strokeWidth={2} />
         </Link>
       </Tooltip>
       <h1 className="flex min-w-0 [font:var(--type-label)]">
@@ -93,7 +113,13 @@ function BoardBar({
   );
 }
 
-function BoardMenu({ onHistoryToggle }: { onHistoryToggle: () => void }) {
+function BoardMenu({
+  onHistoryToggle,
+  onResolvedCommentsToggle,
+}: {
+  onHistoryToggle: () => void;
+  onResolvedCommentsToggle: () => void;
+}) {
   return (
     <Menu>
       <Tooltip label="Меню доски" side="bottom">
@@ -103,17 +129,23 @@ function BoardMenu({ onHistoryToggle }: { onHistoryToggle: () => void }) {
               aria-label="Меню доски"
               className="text-foreground hover:not-disabled:bg-muted data-[popup-open]:bg-muted size-[36px] shrink-0"
             >
-              <EllipsisVertical {...iconProps} />
+              <EllipsisVertical size={16} strokeWidth={2} />
             </IconButton>
           }
         />
       </Tooltip>
       <MenuContent sideOffset={8} className="w-[220px]">
         <MenuItem
-          icon={<History {...menuIconProps} />}
+          icon={<History strokeWidth={1.5} />}
           onClick={onHistoryToggle}
         >
           История
+        </MenuItem>
+        <MenuItem
+          icon={<MessageCircleCheck strokeWidth={1.5} />}
+          onClick={onResolvedCommentsToggle}
+        >
+          Решённые комментарии
         </MenuItem>
       </MenuContent>
     </Menu>

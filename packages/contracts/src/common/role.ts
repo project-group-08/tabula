@@ -10,7 +10,7 @@ export const BOARD_EDIT_ROLES = [
   "editor",
 ] as const satisfies readonly BoardRole[];
 
-// Меняет ли роль документ доски. Наблюдатель документ не меняет.
+// Меняет ли роль документ доски. Наблюдатель документ не меняет, но комментирует (ADR-0020).
 export function canEditBoard(role: BoardRole): boolean {
   return (BOARD_EDIT_ROLES as readonly BoardRole[]).includes(role);
 }

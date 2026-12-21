@@ -1,8 +1,12 @@
-export const defaultProtectedPath = "/w";
+import { routes } from "./routes";
 
-// Добавляем только существующие маршруты (app), не разрешаем весь префикс /w.
-const protectedPathnames: ReadonlySet<string> = new Set([defaultProtectedPath]);
+const protectedPathnames: ReadonlySet<string> = new Set([routes.workspaces]);
+const workspacePathname =
+  /^\/w\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/(?:members|settings|trash))?$/;
 
 export function isProtectedPathname(pathname: unknown): pathname is string {
-  return typeof pathname === "string" && protectedPathnames.has(pathname);
+  return (
+    typeof pathname === "string" &&
+    (protectedPathnames.has(pathname) || workspacePathname.test(pathname))
+  );
 }

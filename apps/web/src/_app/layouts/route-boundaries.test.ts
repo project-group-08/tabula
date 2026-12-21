@@ -35,17 +35,50 @@ it("подключает Guard только через layout защищённо
   }
 });
 
-it("согласует список возврата с существующими статическими защищёнными страницами", () => {
+it("согласует список возврата с существующими защищёнными страницами", () => {
   const pages = readdirSync(resolve(app, "(app)"), { recursive: true })
     .filter((entry) => typeof entry === "string")
     .map((entry) => entry.replaceAll("\\", "/"))
-    .filter((entry) => entry.endsWith("/page.tsx"));
-  expect(pages).toEqual(["w/page.tsx"]);
+    .filter((entry) => entry.endsWith("/page.tsx"))
+    .sort();
+  expect(pages).toEqual([
+    "w/[workspaceId]/members/page.tsx",
+    "w/[workspaceId]/page.tsx",
+    "w/[workspaceId]/settings/page.tsx",
+    "w/[workspaceId]/trash/page.tsx",
+    "w/page.tsx",
+  ]);
   for (const page of pages) {
-    expect(isProtectedPathname(`/${page.slice(0, -"/page.tsx".length)}`)).toBe(
-      true,
+    const pathname = `/${page.slice(0, -"/page.tsx".length)}`.replace(
+      "[workspaceId]",
+      "8aee5cc0-dedf-4ced-8f91-79c2fd3bbf34",
     );
+    expect(isProtectedPathname(pathname)).toBe(true);
   }
   expect(isProtectedPathname("/auth/confirm")).toBe(false);
   expect(isProtectedPathname("/b/board-id")).toBe(false);
+});
+
+it("держит сайдбар пространства в общем layout, а не в страницах", () => {
+  expect(readFileSync(resolve(app, "(app)/w/layout.tsx"), "utf8")).toContain(
+    "WorkspaceLayout as default",
+  );
+  const slices = [
+    "workspaces",
+    "workspace",
+    "trash",
+    "workspace-members",
+    "workspace-settings",
+  ];
+  for (const slice of slices) {
+    const root = resolve("src/_pages", slice);
+    const files = readdirSync(root, { recursive: true })
+      .filter((entry) => typeof entry === "string")
+      .filter((entry) => /\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry));
+    for (const file of files) {
+      expect(readFileSync(resolve(root, file), "utf8")).not.toContain(
+        "@/widgets/app-shell",
+      );
+    }
+  }
 });

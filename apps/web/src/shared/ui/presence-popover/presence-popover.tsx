@@ -4,7 +4,6 @@ import { Popover } from "@base-ui/react/popover";
 import type { ReactElement } from "react";
 
 import { Avatar } from "../avatar";
-import { Badge } from "../badge";
 
 export type PresenceParticipant = {
   id: string;
@@ -82,28 +81,20 @@ export function PresencePopover({
                         name={participant.name}
                         fallback={participant.avatarFallback}
                         src={participant.avatarSrc}
+                        color={participant.color}
+                        decorative
                       />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="flex min-w-0 flex-wrap items-center gap-x-[8px]">
-                        <span className="min-w-0 [overflow-wrap:anywhere] [font:var(--type-label)]">
-                          {participant.name}
-                        </span>
-                        {participant.isCurrentUser && (
-                          <Badge variant="accent">{labels.currentUser}</Badge>
-                        )}
+                      <span className="min-w-0 [overflow-wrap:anywhere] [font:var(--type-label)]">
+                        {participant.isCurrentUser
+                          ? `${participant.name} (${labels.currentUser})`
+                          : participant.name}
                       </span>
                       <span className="text-muted-foreground min-w-0 [overflow-wrap:anywhere] [font:var(--type-caption)]">
                         {participant.role}
                       </span>
                     </span>
-                    {participant.color && (
-                      <span
-                        aria-hidden="true"
-                        className="size-[8px] shrink-0 rounded-full"
-                        style={{ backgroundColor: participant.color }}
-                      />
-                    )}
                   </button>
                 </li>
               ))}

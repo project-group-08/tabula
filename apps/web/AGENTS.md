@@ -8,6 +8,8 @@ Next.js 16, FSD 2.1. Общие правила: [AGENTS.md](../../AGENTS.md).
 - `layout.tsx` берёт раскладку из `@/_app/layouts`. В `error.tsx` первая строка `'use client'`.
 - В `next.config` стоит `output: 'standalone'`: из него собирается Docker-образ, папки `public` и `.next/static` копирует Dockerfile. Не убирай.
 - `/?auth=login` и `/?auth=register` открывают модалку на лендинге; `/auth/confirm` проверяет ссылку из письма. Общий клиентский `AuthGuard` подключён только к группе `app/(app)` через `_app/layouts`: проверяет сессию, требует имя, после итогового `401` возвращает на `/?auth=login`. Лендинг, подтверждение и гостевая `/b/[boardId]` вне Guard. После входа используется однократный проверенный pathname из localStorage (30 минут), иначе `/w`. Новые адреса возврата добавляй явно в `shared/routes/protected.ts` вместе с маршрутом и тестами; разрешать весь префикс нельзя. Общая сессия — `authSessionQueryOptions` в `shared/api`; страницы читают кэш без независимой проверки. Права и доступ к данным проверяет бэк, клиентский Guard их не защищает. [ADR-0014](../../docs/adr/0014-client-auth-guard.md)
+- Адреса страниц берём из экземпляра `routes` (`@/shared/routes`, класс в `shared/routes/routes.ts`): строки путей в компонентах не пишем, новый маршрут добавляем в этот класс.
+- Сайдбар пространства подключает общий layout `/w` (`WorkspaceLayout` из `_app/layouts`): страницы разделов не оборачивают себя в `AppShell`, пункты сайдбара ведут через `next/link`. При смене pathname Guard проверяет сессию в фоне и не прячет подтверждённую страницу. [ADR-0023](../../docs/adr/0023-spa-workspace-navigation.md)
 - В `src/` только слои FSD сверху вниз: `_app`, `_pages`, `widgets`, `features`, `entities`, `shared`.
 
 ## Слои и импорты

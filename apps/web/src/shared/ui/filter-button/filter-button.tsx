@@ -27,7 +27,7 @@ export const FilterButton = React.forwardRef<
       ref={ref}
       variant="ghost"
       className={[
-        "max-w-full min-w-0 gap-[8px] px-[12px] font-normal",
+        "max-w-full min-w-0 gap-[8px] px-[8px] font-normal",
         open && "bg-muted-hover focus-visible:bg-muted-hover",
         className,
       ]

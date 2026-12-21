@@ -29,6 +29,22 @@ describe("TrashRow", () => {
     expect(row).not.toHaveAttribute("tabindex");
   });
 
+  it("drops the deleted-by column when the value is not supplied", () => {
+    const { container } = render(
+      <TrashRow
+        name="Доска"
+        deletedAt="9 декабря"
+        restoreAction={<Button>Восстановить</Button>}
+      />,
+    );
+    const row = container.querySelector('[data-slot="trash-row"]');
+    expect(row?.children).toHaveLength(3);
+    expect(row?.children[1]).toHaveTextContent("9 декабря");
+    expect(row).toHaveClass(
+      "@min-[720px]:grid-cols-[minmax(0,1fr)_183px_128px]",
+    );
+  });
+
   it("keeps long values intact and supplies container-based grid and wrapping classes", () => {
     const value = "ОченьДлинноеЗначениеБезПробелов".repeat(4);
     const { container } = render(

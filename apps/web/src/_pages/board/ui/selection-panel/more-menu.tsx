@@ -12,19 +12,29 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/shared/ui/menu";
+import { useToast } from "@/shared/ui/toast";
 
-import { iconProps, menuIconProps } from "../../config/icons";
 import { download } from "../../lib/download";
 
 export function MoreMenu() {
   const board = useBoard();
+  const toast = useToast();
+
+  const exportSelection = () =>
+    exportImage(board).catch(() =>
+      toast.add({
+        variant: "error",
+        title: "Не удалось экспортировать выделенное",
+        description: "Попробуйте ещё раз.",
+      }),
+    );
 
   return (
     <Menu>
       <MenuTrigger
         render={
           <IconButton aria-label="Ещё действия" className="text-foreground">
-            <Ellipsis {...iconProps} />
+            <Ellipsis size={16} strokeWidth={2} />
           </IconButton>
         }
       />
@@ -36,21 +46,21 @@ export function MoreMenu() {
       >
         <MenuItem
           className="mb-[2px]"
-          icon={<Copy {...menuIconProps} />}
+          icon={<Copy strokeWidth={1.5} />}
           onClick={() => board.clipboard.copy()}
         >
           Копировать
         </MenuItem>
         <MenuItem
-          icon={<Download {...menuIconProps} />}
-          onClick={() => void exportSelection(board)}
+          icon={<Download strokeWidth={1.5} />}
+          onClick={() => void exportSelection()}
         >
           Экспортировать выделенное
         </MenuItem>
         <MenuSeparator />
         <MenuItem
           destructive
-          icon={<Trash2 {...menuIconProps} />}
+          icon={<Trash2 strokeWidth={1.5} />}
           onClick={() => board.selection.delete()}
         >
           Удалить
@@ -60,7 +70,7 @@ export function MoreMenu() {
   );
 }
 
-async function exportSelection(board: BoardEditor) {
+async function exportImage(board: BoardEditor) {
   const image = await board.exportImage({
     ids: board.selection.ids,
     scale: 2,

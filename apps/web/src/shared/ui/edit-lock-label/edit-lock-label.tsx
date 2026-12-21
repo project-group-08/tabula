@@ -11,9 +11,11 @@ export function EditLockLabel({
   backgroundColor,
   textColor,
 }: EditLockLabelProps) {
+  // Скругление 7 px как у подписи с именем у курсора, которую рисует Apeiro: метка
+  // и подпись видны на холсте рядом и должны выглядеть одной парой.
   return (
     <span
-      className="text-background box-border inline-flex max-w-full min-w-0 items-start gap-[var(--space-4)] rounded-[var(--radius-xs)] bg-[var(--color-success)] px-[6px] py-[var(--space-2)] align-middle font-sans text-[13px]/[20px] font-medium"
+      className="text-background box-border inline-flex max-w-full min-w-0 items-start gap-[var(--space-4)] rounded-[7px] bg-[var(--color-success)] px-[6px] py-[var(--space-2)] align-middle font-sans text-[13px]/[20px] font-medium"
       style={{ backgroundColor, color: textColor }}
     >
       <Pencil
