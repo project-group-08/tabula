@@ -119,6 +119,12 @@ export class AuthService {
         where: { id: user.id, email_verified_at: null },
         data: { email_verified_at: now, updated_at: now },
       });
+      await tx.userProfile.upsert({
+        where: { id: user.id },
+        create: { id: user.id },
+        update: {},
+        select: { id: true },
+      });
       await tx.workspace.upsert({
         where: { personal_user_id: user.id },
         create: {
