@@ -16,6 +16,7 @@
     "precheck-types": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "catalog:",
     "@nestjs/bullmq": "catalog:",
     "@nestjs/common": "catalog:",
     "@nestjs/config": "catalog:",

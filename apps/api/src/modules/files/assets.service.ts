@@ -78,7 +78,11 @@ export class AssetsService
     await this.prisma.asset.create({ data: asset });
 
     try {
-      await this.storage.put(asset.path, createReadStream(file.path));
+      await this.storage.put(
+        asset.path,
+        createReadStream(file.path),
+        file.size,
+      );
     } catch (error) {
       await this.storage.remove(asset.path).catch(() => undefined);
       await this.prisma.asset.updateMany({

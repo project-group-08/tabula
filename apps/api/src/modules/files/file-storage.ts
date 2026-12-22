@@ -10,14 +10,13 @@ import { ConfigService } from "@nestjs/config";
 
 import type { ByteRange } from "./byte-range.js";
 
-// Адаптер нужен, чтобы в разработке и тестах файлы лежали на диске, а в проде в S3 (ADR-0016).
+// Локально файлы лежат на диске, на стенде и в проде — в S3 (ADR-0025).
 export abstract class FileStorage {
-  abstract put(key: string, source: Readable): Promise<void>;
+  abstract put(key: string, source: Readable, size: number): Promise<void>;
   abstract read(key: string, range?: ByteRange): Promise<Readable | null>;
   abstract remove(key: string): Promise<void>;
 }
 
-// TODO: адаптер S3 для прода; ему нужен SDK S3
 @Injectable()
 export class LocalFileStorage extends FileStorage {
   private readonly root: string;

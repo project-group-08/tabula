@@ -833,6 +833,7 @@ export async function setupBoardApp(
 ) {
   const storageDir = await mkdtemp(join(tmpdir(), "tabula-files-test-"));
   vi.stubEnv("APP_URL", appOrigin);
+  vi.stubEnv("FILE_STORAGE_DRIVER", "local");
   vi.stubEnv("FILE_STORAGE_DIR", storageDir);
   vi.stubEnv("REDIS_URL", redisUrl);
 
