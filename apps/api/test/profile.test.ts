@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { Test } from "@nestjs/testing";
 import {
   ProfileSchema,
@@ -7,6 +8,8 @@ import {
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { AppModule } from "../src/app.module.js";
+import { ACCESS_COOKIE } from "../src/modules/auth/session-cookies.js";
+import { ProfileModule } from "../src/modules/profile/profile.module.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 
 const origin = "https://tabula.example.test";
@@ -66,6 +69,38 @@ beforeEach(() => {
 afterAll(async () => {
   vi.unstubAllEnvs();
   await app?.close();
+});
+
+it("группирует методы профиля в Swagger и описывает запрос и ответы", () => {
+  const config = new DocumentBuilder()
+    .addCookieAuth(ACCESS_COOKIE, { type: "apiKey" }, ACCESS_COOKIE)
+    .build();
+  const document = SwaggerModule.createDocument(app, config, {
+    include: [ProfileModule],
+  });
+  const path = document.paths["/api/users/profile"];
+  for (const operation of [path?.get, path?.patch]) {
+    expect(operation?.tags).toEqual(["Профиль пользователя"]);
+    expect(operation?.security).toContainEqual({ [ACCESS_COOKIE]: [] });
+    expect(operation?.responses).toHaveProperty("401");
+    expect(operation?.responses["200"]).toHaveProperty([
+      "content",
+      "application/json",
+      "schema",
+      "properties",
+      "tgStatus",
+    ]);
+  }
+  expect(path?.patch?.requestBody).toHaveProperty([
+    "content",
+    "application/json",
+    "schema",
+    "properties",
+    "tgNotifications",
+  ]);
+  for (const status of ["400", "403", "415"]) {
+    expect(path?.patch?.responses).toHaveProperty(status);
+  }
 });
 
 function patch(body: object, overrides: Record<string, string> = {}) {
