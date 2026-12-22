@@ -3,14 +3,19 @@ import type { Profile, UpdateProfile } from "@tabula/contracts/http/profile";
 
 import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import type { SessionUser } from "../auth/session-request.js";
+
+const settingsSelect = {
+  avatar_key: true,
+  tg_status: true,
+  tg_notifications: true,
+} as const satisfies Prisma.UserProfileSelect;
 
 const profileSelect = {
   id: true,
   email: true,
   username: true,
-  profile: {
-    select: { avatar_key: true, tg_status: true, tg_notifications: true },
-  },
+  profile: { select: settingsSelect },
 } as const satisfies Prisma.UserSelect;
 
 function toProfile(
@@ -30,12 +35,12 @@ function toProfile(
 export class ProfileService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  async get(id: number) {
-    const user = await this.prisma.user.findUniqueOrThrow({
-      where: { id },
-      select: profileSelect,
+  async get(user: SessionUser) {
+    const profile = await this.prisma.userProfile.findUnique({
+      where: { user_id: user.id },
+      select: settingsSelect,
     });
-    return toProfile(user);
+    return toProfile({ ...user, profile });
   }
 
   async update(id: number, { username, tgNotifications }: UpdateProfile) {

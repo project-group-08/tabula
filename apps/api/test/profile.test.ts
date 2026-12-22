@@ -18,7 +18,7 @@ const headers = {
   Origin: origin,
   "Content-Type": "application/json",
 };
-const account = { id: 8, username: null, email: "user@example.test" };
+const account = { id: 8, username: "Мария", email: "user@example.test" };
 const settings = {
   avatar_key: "avatar",
   tg_chat_id: 123n,
@@ -30,8 +30,10 @@ type ProfileRow = Omit<typeof account, "username"> & {
   profile: typeof settings | null;
 };
 const user = {
-  findUniqueOrThrow: vi.fn<() => Promise<ProfileRow>>(),
   update: vi.fn<() => Promise<ProfileRow>>(),
+};
+const userProfile = {
+  findUnique: vi.fn<() => Promise<typeof settings | null>>(),
 };
 
 async function setup() {
@@ -44,6 +46,7 @@ async function setup() {
           .mockResolvedValue({ user: account }),
       },
       user,
+      userProfile,
     })
     .compile();
   const app = module.createNestApplication({ logger: false });
@@ -61,9 +64,7 @@ beforeAll(async () => {
   url = `${await app.getUrl()}/api/users/profile`;
 });
 beforeEach(() => {
-  user.findUniqueOrThrow
-    .mockReset()
-    .mockResolvedValue({ ...account, profile: settings });
+  userProfile.findUnique.mockReset().mockResolvedValue(settings);
   user.update.mockReset();
 });
 afterAll(async () => {
@@ -123,13 +124,14 @@ it("возвращает профиль текущего пользовател�
     tgNotifications: true,
   });
   expect(ProfileSchema.parse(result)).toEqual(result);
-  expect(user.findUniqueOrThrow).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { id: account.id } }),
-  );
+  expect(userProfile.findUnique).toHaveBeenCalledExactlyOnceWith({
+    where: { user_id: account.id },
+    select: { avatar_key: true, tg_status: true, tg_notifications: true },
+  });
 });
 
 it("использует значения по умолчанию для пользователя без настроек", async () => {
-  user.findUniqueOrThrow.mockResolvedValueOnce({ ...account, profile: null });
+  userProfile.findUnique.mockResolvedValueOnce(null);
   const response = await fetch(url, { headers });
   expect(await response.json()).toEqual({
     ...account,
@@ -152,7 +154,7 @@ it.each([
   async ({ body, name, notifications }) => {
     user.update.mockResolvedValueOnce({
       ...account,
-      username: name ?? null,
+      username: name ?? account.username,
       profile: { ...settings, tg_notifications: notifications ?? true },
     });
     const response = await patch(body);
@@ -160,7 +162,7 @@ it.each([
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({
       ...account,
-      username: name ?? null,
+      username: name ?? account.username,
       avatarKey: "avatar",
       tgStatus: false,
       tgNotifications: notifications ?? true,
@@ -199,6 +201,7 @@ it.each([
 it("проверяет сессию, источник и тип запроса", async () => {
   const body = { tgNotifications: true };
   expect((await fetch(url)).status).toBe(401);
+  expect(userProfile.findUnique).not.toHaveBeenCalled();
   expect((await patch(body, { Cookie: "" })).status).toBe(401);
   expect(
     (await patch(body, { Origin: "https://other.example.test" })).status,

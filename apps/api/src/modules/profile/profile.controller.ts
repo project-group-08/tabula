@@ -53,7 +53,7 @@ export class ProfileController {
   })
   @Header("Cache-Control", "no-store")
   get(@CurrentUser() user: SessionUser) {
-    return this.profiles.get(user.id);
+    return this.profiles.get(user);
   }
 
   @Patch()
