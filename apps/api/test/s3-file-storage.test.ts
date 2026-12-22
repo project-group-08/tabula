@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 
 import { S3Client } from "@aws-sdk/client-s3";
@@ -36,6 +36,38 @@ it("выбирает диск локально и не подменяет оши
   if (storage instanceof S3FileStorage) storage.onModuleDestroy();
 });
 
+function localStorageClient(port: number) {
+  return new S3Client({
+    region: "ru-central1",
+    endpoint: `http://127.0.0.1:${port}`,
+    forcePathStyle: true,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    credentials: { accessKeyId: "test", secretAccessKey: "test" },
+  });
+}
+
+it("прерывает начатую загрузку при ошибке чтения и возвращает исходную ошибку", async () => {
+  const source = new PassThrough();
+  const failure = new Error("Сбой чтения файла");
+  const server = createServer((req) => {
+    req.once("data", () => source.destroy(failure));
+  });
+  server.setTimeout(1500);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Нет порта");
+  const storage = new S3FileStorage(localStorageClient(address.port), "test");
+  try {
+    source.write("abc");
+    await expect(storage.put("boards/a/b", source, 5)).rejects.toBe(failure);
+    expect(source.listenerCount("error")).toBe(0);
+  } finally {
+    storage.onModuleDestroy();
+    server.close();
+  }
+});
+
 it("загружает файл, читает диапазон и различает отсутствие объекта и отказ в доступе", async () => {
   const requests: string[] = [];
   let uploaded = "";
@@ -65,14 +97,7 @@ it("загружает файл, читает диапазон и различа
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Нет порта");
-  const client = new S3Client({
-    region: "ru-central1",
-    endpoint: `http://127.0.0.1:${address.port}`,
-    forcePathStyle: true,
-    requestChecksumCalculation: "WHEN_REQUIRED",
-    credentials: { accessKeyId: "test", secretAccessKey: "test" },
-  });
-  const storage = new S3FileStorage(client, "test");
+  const storage = new S3FileStorage(localStorageClient(address.port), "test");
   const key = "boards/a/b";
   try {
     await storage.put(key, Readable.from([Buffer.from("abcde")]), 5);

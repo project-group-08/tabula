@@ -48,6 +48,10 @@ export class S3FileStorage extends FileStorage implements OnModuleDestroy {
   }
 
   async put(key: string, source: Readable, size: number) {
+    // SDK передаёт поток через pipe, который не переносит ошибку чтения в HTTP-запрос.
+    const controller = new AbortController();
+    const abort = (error: Error) => controller.abort(error);
+    source.once("error", abort);
     try {
       await this.client.send(
         new PutObjectCommand({
@@ -56,8 +60,13 @@ export class S3FileStorage extends FileStorage implements OnModuleDestroy {
           Body: source,
           ContentLength: size,
         }),
+        { abortSignal: controller.signal },
       );
+    } catch (error) {
+      controller.signal.throwIfAborted();
+      throw error;
     } finally {
+      source.off("error", abort);
       source.destroy();
     }
   }
