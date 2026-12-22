@@ -19,7 +19,7 @@ import type { SessionUser } from "../auth/session-request.js";
 import { SessionGuard } from "../auth/session.guard.js";
 import { ProfileService } from "./profile.service.js";
 
-@Controller("profile")
+@Controller("users/profile")
 @UseGuards(SessionGuard)
 export class ProfileController {
   constructor(

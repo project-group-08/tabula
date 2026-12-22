@@ -55,7 +55,7 @@ let url: string;
 beforeAll(async () => {
   vi.stubEnv("APP_URL", origin);
   app = await setup();
-  url = `${await app.getUrl()}/api/profile`;
+  url = `${await app.getUrl()}/api/users/profile`;
 });
 beforeEach(() => {
   user.findUniqueOrThrow
