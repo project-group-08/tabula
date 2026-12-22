@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { AppModule } from "../src/app.module.js";
 import { ACCESS_COOKIE } from "../src/modules/auth/session-cookies.js";
-import { ProfileModule } from "../src/modules/profile/profile.module.js";
+import { UsersModule } from "../src/modules/users/users.module.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 
 const origin = "https://tabula.example.test";
@@ -77,11 +77,11 @@ it("группирует методы профиля в Swagger и описыв�
     .addCookieAuth(ACCESS_COOKIE, { type: "apiKey" }, ACCESS_COOKIE)
     .build();
   const document = SwaggerModule.createDocument(app, config, {
-    include: [ProfileModule],
+    include: [UsersModule],
   });
   const path = document.paths["/api/users/profile"];
   for (const operation of [path?.get, path?.patch]) {
-    expect(operation?.tags).toEqual(["Профиль пользователя"]);
+    expect(operation?.tags).toEqual(["Пользователи"]);
     expect(operation?.security).toContainEqual({ [ACCESS_COOKIE]: [] });
     expect(operation?.responses).toHaveProperty("401");
     expect(operation?.responses["200"]).toHaveProperty([

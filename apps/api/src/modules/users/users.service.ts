@@ -32,10 +32,10 @@ function toProfile(
 }
 
 @Injectable()
-export class ProfileService {
+export class UsersService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  async get(user: SessionUser) {
+  async getProfile(user: SessionUser) {
     const profile = await this.prisma.userProfile.findUnique({
       where: { user_id: user.id },
       select: settingsSelect,
@@ -43,7 +43,10 @@ export class ProfileService {
     return toProfile({ ...user, profile });
   }
 
-  async update(id: number, { username, tgNotifications }: UpdateProfile) {
+  async updateProfile(
+    id: number,
+    { username, tgNotifications }: UpdateProfile,
+  ) {
     const settings = { tg_notifications: tgNotifications };
     const user = await this.prisma.user.update({
       where: { id },

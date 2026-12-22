@@ -29,17 +29,15 @@ import { CurrentUser } from "../auth/current-user.decorator.js";
 import { ACCESS_COOKIE } from "../auth/session-cookies.js";
 import type { SessionUser } from "../auth/session-request.js";
 import { SessionGuard } from "../auth/session.guard.js";
-import { ProfileService } from "./profile.service.js";
+import { UsersService } from "./users.service.js";
 
 @Controller("users/profile")
-@ApiTags("Профиль пользователя")
+@ApiTags("Пользователи")
 @ApiCookieAuth(ACCESS_COOKIE)
 @ApiUnauthorizedResponse({ description: "Требуется активная сессия" })
 @UseGuards(SessionGuard)
-export class ProfileController {
-  constructor(
-    @Inject(ProfileService) private readonly profiles: ProfileService,
-  ) {}
+export class UsersController {
+  constructor(@Inject(UsersService) private readonly users: UsersService) {}
 
   @Get()
   @ApiOperation({
@@ -52,8 +50,8 @@ export class ProfileController {
     standardSchema: ProfileSchema,
   })
   @Header("Cache-Control", "no-store")
-  get(@CurrentUser() user: SessionUser) {
-    return this.profiles.get(user);
+  getProfile(@CurrentUser() user: SessionUser) {
+    return this.users.getProfile(user);
   }
 
   @Patch()
@@ -75,7 +73,7 @@ export class ProfileController {
   })
   @UseGuards(AuthOriginGuard, AuthJsonGuard)
   @Header("Cache-Control", "no-store")
-  update(
+  updateProfile(
     @CurrentUser() user: SessionUser,
     @Body({
       schema: UpdateProfileSchema,
@@ -83,6 +81,6 @@ export class ProfileController {
     })
     body: UpdateProfile,
   ) {
-    return this.profiles.update(user.id, body);
+    return this.users.updateProfile(user.id, body);
   }
 }
