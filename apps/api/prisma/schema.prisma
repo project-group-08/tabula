@@ -34,13 +34,13 @@ model User {
 }
 
 model UserProfile {
-  id               Int     @id
+  user_id          Int     @id
   avatar_key       String? @db.VarChar
   tg_chat_id       BigInt? @unique
   tg_status        Boolean @default(false)
   tg_notifications Boolean @default(false)
 
-  user User @relation(fields: [id], references: [id], onDelete: Cascade)
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@map("user_profile")
 }

@@ -45,8 +45,8 @@ function mockDatabase(username: string | null = null) {
     },
     userProfile: {
       upsert: vi
-        .fn<() => Promise<{ id: number }>>()
-        .mockResolvedValue({ id: 1 }),
+        .fn<() => Promise<{ user_id: number }>>()
+        .mockResolvedValue({ user_id: 1 }),
     },
     workspace: {
       upsert: vi
@@ -237,10 +237,10 @@ it("погашает ссылку и выдаёт сессию только од
     }),
   );
   expect(database.userProfile.upsert).toHaveBeenCalledExactlyOnceWith({
-    where: { id: 1 },
-    create: { id: 1 },
+    where: { user_id: 1 },
+    create: { user_id: 1 },
     update: {},
-    select: { id: true },
+    select: { user_id: true },
   });
   expect(database.workspace.upsert).toHaveBeenCalledExactlyOnceWith({
     where: { personal_user_id: 1 },
