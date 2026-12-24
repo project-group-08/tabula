@@ -1,23 +1,57 @@
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 
 import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnsupportedMediaTypeException,
 } from "@nestjs/common";
+import { AVATAR_MAX_PIXELS } from "@tabula/contracts/common";
 import {
   UploadAvatarMetaSchema,
   type Avatar,
 } from "@tabula/contracts/http/profile";
+import sharp from "sharp";
 
+import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { AssetsService } from "../files/assets.service.js";
 import { matchesSignature } from "../files/file-signature.js";
 import { FileStorage } from "../files/file-storage.js";
 import type { UploadedFile } from "../files/files.service.js";
+
+const AVATAR_SIDE = 512;
+const AVATAR_QUALITY = 85;
+
+async function prepareAvatar(path: string): Promise<UploadedFile> {
+  const source = await readFile(path);
+  let webp: Buffer;
+  try {
+    webp = await sharp(source, {
+      limitInputPixels: AVATAR_MAX_PIXELS,
+      failOn: "warning",
+    })
+      .autoOrient()
+      .resize(AVATAR_SIDE, AVATAR_SIDE, { fit: "cover", position: "centre" })
+      .webp({ quality: AVATAR_QUALITY })
+      .toBuffer();
+  } catch {
+    throw new UnsupportedMediaTypeException(
+      "Изображение повреждено или превышает лимит пикселей",
+    );
+  }
+  // После декодирования исходник больше не нужен, достаточно одного временного файла.
+  await writeFile(path, webp);
+  return {
+    path,
+    originalname: "avatar.webp",
+    mimetype: "image/webp",
+    size: webp.length,
+  };
+}
 
 export function avatarUrl(userId: number, key: string) {
   const version = key.slice(key.lastIndexOf("/") + 1);
@@ -26,6 +60,8 @@ export function avatarUrl(userId: number, key: string) {
 
 @Injectable()
 export class AvatarService {
+  private readonly logger = new Logger(AvatarService.name);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AssetsService) private readonly assets: AssetsService,
@@ -46,6 +82,7 @@ export class AvatarService {
           "Ожидается изображение PNG, JPEG или WebP",
         );
       }
+      const avatar = await prepareAvatar(file.path);
       const profile = await this.prisma.userProfile.upsert({
         where: { user_id: userId },
         create: { user_id: userId },
@@ -59,11 +96,11 @@ export class AvatarService {
           id,
           path,
           uploaded_by: userId,
-          original_name: "avatar",
-          mime: meta.data.mime,
-          size_bytes: file.size,
+          original_name: avatar.originalname,
+          mime: avatar.mimetype,
+          size_bytes: avatar.size,
         },
-        file,
+        avatar,
       );
       try {
         await this.replace(userId, profile.avatar_key, path);
@@ -74,7 +111,11 @@ export class AvatarService {
       }
       return { avatarUrl: avatarUrl(userId, path) };
     } finally {
-      await rm(file.path, { force: true });
+      try {
+        await rm(file.path, { force: true });
+      } catch {
+        this.logger.warn("Не удалось удалить временный файл аватара");
+      }
     }
   }
 
@@ -125,37 +166,63 @@ export class AvatarService {
   }
 
   async read(userId: number, viewerId: number) {
-    if (userId !== viewerId && !(await this.shareAccess(userId, viewerId))) {
-      throw new NotFoundException("Аватар не найден");
+    let previous: string | undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // Доступ и версия должны относиться к одному снимку, даже при повторном чтении.
+      const photo = await this.prisma.$transaction(
+        async (tx) => {
+          if (
+            userId !== viewerId &&
+            !(await this.shareAccess(tx, userId, viewerId))
+          )
+            return null;
+          const profile = await tx.userProfile.findUnique({
+            where: { user_id: userId },
+            select: { avatar_key: true },
+          });
+          const path = profile?.avatar_key;
+          if (!path?.startsWith(`users/${userId}/avatar/`) || path === previous)
+            return null;
+          const asset = await tx.asset.findUnique({
+            where: {
+              path,
+              uploaded_by: userId,
+              status: "ready",
+              deleted_at: null,
+            },
+            select: { mime: true, size_bytes: true },
+          });
+          return { path, asset };
+        },
+        { isolationLevel: "RepeatableRead" },
+      );
+      if (!photo) break;
+      const { path, asset } = photo;
+      if (asset) {
+        const stream = await this.storage.read(path);
+        if (stream)
+          return { stream, mime: asset.mime, size: Number(asset.size_bytes) };
+      }
+      previous = path;
     }
-    const profile = await this.prisma.userProfile.findUnique({
-      where: { user_id: userId },
-      select: { avatar_key: true },
-    });
-    const path = profile?.avatar_key;
-    if (!path?.startsWith(`users/${userId}/avatar/`))
-      throw new NotFoundException("Аватар не найден");
-    const asset = await this.prisma.asset.findUnique({
-      where: { path, uploaded_by: userId, status: "ready", deleted_at: null },
-      select: { mime: true, size_bytes: true },
-    });
-    if (!asset) throw new NotFoundException("Аватар не найден");
-    const stream = await this.storage.read(path);
-    if (!stream) throw new NotFoundException("Аватар не найден");
-    return { stream, mime: asset.mime, size: Number(asset.size_bytes) };
+    throw new NotFoundException("Аватар не найден");
   }
 
-  private async shareAccess(userId: number, viewerId: number) {
+  private async shareAccess(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    viewerId: number,
+  ) {
     const participants = [userId, viewerId].map((id) => ({
       members: { some: { user_id: id } },
     }));
-    const workspace = await this.prisma.workspace.findFirst({
+    const workspace = await tx.workspace.findFirst({
       where: { AND: participants },
       select: { id: true },
     });
     if (workspace) return true;
     // Одна и та же доска может быть доступна одному через пространство, другому напрямую.
-    const board = await this.prisma.board.findFirst({
+    const board = await tx.board.findFirst({
       where: {
         deleted_at: null,
         AND: participants.map((member) => ({

@@ -10,8 +10,8 @@ import {
   HttpStatus,
   Inject,
   Param,
-  ParseIntPipe,
   Put,
+  StandardSchemaValidationPipe,
   StreamableFile,
   UploadedFile,
   UseGuards,
@@ -39,8 +39,9 @@ import {
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import {
   AVATAR_MAX_SIZE,
+  AVATAR_MAX_PIXELS,
   AVATAR_MIME_TYPES,
-  UserIdSchema,
+  UserIdParamSchema,
 } from "@tabula/contracts/common";
 import { AvatarSchema } from "@tabula/contracts/http/profile";
 
@@ -73,7 +74,7 @@ export class AvatarController {
   @Header("Cache-Control", "no-store")
   @ApiOperation({
     summary: "Загрузить или заменить свой аватар",
-    description: "PNG, JPEG или WebP до 2 МБ. Требуется Origin приложения.",
+    description: `PNG, JPEG или WebP до 2 МБ и ${AVATAR_MAX_PIXELS} пикселей. Аватар обрезается по центру и сохраняется как WebP 512 × 512. Для анимации используется первый кадр. Требуется Origin приложения.`,
   })
   @ApiConsumes("multipart/form-data")
   @ApiBody({
@@ -129,11 +130,12 @@ export class AvatarController {
   @Header("Content-Security-Policy", "default-src 'none'; sandbox")
   async read(
     @CurrentUser() user: SessionUser,
-    @Param("id", ParseIntPipe) id: number,
+    @Param("id", {
+      schema: UserIdParamSchema,
+      pipes: [StandardSchemaValidationPipe],
+    })
+    id: number,
   ) {
-    if (!UserIdSchema.safeParse(id).success || id > 2_147_483_647) {
-      throw new BadRequestException("Неверный идентификатор пользователя");
-    }
     const avatar = await this.avatars.read(id, user.id);
     return new StreamableFile(avatar.stream, {
       type: avatar.mime,
