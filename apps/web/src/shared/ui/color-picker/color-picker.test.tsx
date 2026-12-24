@@ -79,6 +79,42 @@ describe("ColorPicker", () => {
     expect(blue).toBeChecked();
   });
 
+  it("puts neutrals in a separate row of the same radio group", async () => {
+    const user = userEvent.setup();
+    function Example() {
+      const [value, setValue] = useState("white");
+      return (
+        <ColorPicker
+          label="Заливка"
+          neutrals={[
+            { value: "black", color: "#18181b", label: "Чёрный" },
+            { value: "white", color: "#ffffff", label: "Белый" },
+          ]}
+          options={options}
+          value={value}
+          onValueChange={setValue}
+        />
+      );
+    }
+    render(<Example />);
+    const group = screen.getByRole("group", { name: "Заливка" });
+    const rows = [...group.querySelectorAll<HTMLElement>("[data-color-group]")];
+    expect(
+      rows.map((row) => [
+        row.dataset.colorGroup,
+        within(row).getAllByRole("radio").length,
+      ]),
+    ).toEqual([
+      ["neutrals", 2],
+      ["colors", 3],
+    ]);
+
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "Белый" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "Жёлтый" })).toBeChecked();
+  });
+
   it("keeps separate picker instances independent", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn<(value: string) => void>();

@@ -7,6 +7,7 @@
     "./common": "./dist/common/index.js",
     "./jobs/invitation-email": "./dist/jobs/invitation-email.js",
     "./jobs/auth-email": "./dist/jobs/auth-email.js",
+    "./http/profile": "./dist/http/profile.js",
     "./http/auth": "./dist/http/auth.js",
     "./http/invites": "./dist/http/invites.js",
     "./http/workspaces": "./dist/http/workspaces.js",

@@ -53,7 +53,8 @@ export function ColorSwatch({
           <Popover.Popup data-ap-text-controls="" className="outline-none">
             <ColorPicker
               label={label}
-              options={paletteOptions[theme]}
+              neutrals={paletteOptions[theme].neutrals}
+              options={paletteOptions[theme].colors}
               value={paletteValueOf(color)}
               onValueChange={(value) => {
                 const next = paletteColorOf(value);

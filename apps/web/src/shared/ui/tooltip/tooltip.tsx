@@ -8,6 +8,8 @@ import { Kbd } from "../kbd";
 export type TooltipProps = {
   children: ReactElement;
   label: string;
+  // Вторая строка под label: что произойдёт по нажатию.
+  description?: string;
   shortcut?: string;
   side?: "top" | "bottom" | "left" | "right";
 };
@@ -17,6 +19,7 @@ export const TooltipProvider = BaseTooltip.Provider;
 export function Tooltip({
   children,
   label,
+  description,
   shortcut,
   side = "top",
 }: TooltipProps) {
@@ -31,7 +34,14 @@ export function Tooltip({
           className="z-50 max-w-[var(--available-width)]"
         >
           <BaseTooltip.Popup className="bg-inverse text-inverse-foreground box-border flex max-w-[min(320px,var(--available-width))] items-center gap-[var(--space-8)] rounded-[var(--radius-sm)] px-[var(--space-8)] py-[6px] [font:var(--type-caption)]">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+            {description ? (
+              <span className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+                <span className="font-medium">{label}</span>
+                <span className="opacity-70">{description}</span>
+              </span>
+            ) : (
+              <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+            )}
             {shortcut && (
               <Kbd variant="inverted" className="shrink-0 whitespace-nowrap">
                 {shortcut}

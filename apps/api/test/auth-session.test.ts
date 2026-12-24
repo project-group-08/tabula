@@ -43,6 +43,11 @@ function mockDatabase(username: string | null = null) {
           email: "user@example.test",
         }),
     },
+    userProfile: {
+      upsert: vi
+        .fn<() => Promise<{ user_id: number }>>()
+        .mockResolvedValue({ user_id: 1 }),
+    },
     workspace: {
       upsert: vi
         .fn<() => Promise<{ id: string }>>()
@@ -231,6 +236,12 @@ it("погашает ссылку и выдаёт сессию только од
       create: expect.objectContaining({ email_verified_at: expect.any(Date) }),
     }),
   );
+  expect(database.userProfile.upsert).toHaveBeenCalledExactlyOnceWith({
+    where: { user_id: 1 },
+    create: { user_id: 1 },
+    update: {},
+    select: { user_id: true },
+  });
   expect(database.workspace.upsert).toHaveBeenCalledExactlyOnceWith({
     where: { personal_user_id: 1 },
     create: {

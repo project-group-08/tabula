@@ -3,6 +3,7 @@ import { useState } from "react";
 import { fn } from "storybook/test";
 
 import { VersionItem } from ".";
+import { Avatar } from "../avatar";
 
 const meta = {
   title: "UI/Version Item",
@@ -20,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Управляемая кнопка выбора версии для просмотра: потребитель задаёт title, author, selected и onSelect, при необходимости — currentLabel и независимые lineTop/lineBottom. Дату и текст метки компонент не формирует. selected отражается в aria-pressed; Tab, Enter и пробел работают как у нативной кнопки. Current и Selected независимы. Ширина задаётся родителем; title и author занимают каждый не более двух строк с многоточием, полный текст остаётся в доступном имени кнопки. Высота и нижняя линия растут при переносе. Состояние фокуса, сочетание Current + Selected и переменная высота согласованы отдельно и не показаны в SVG. Тема выбирается общей кнопкой Theme в Storybook.",
+          "Управляемая кнопка выбора версии для просмотра: потребитель задаёт title, author, selected и onSelect, при необходимости — currentLabel, authorAvatar (картинка перед именем автора, обычно маленький декоративный Avatar) и независимые lineTop/lineBottom. Дату и текст метки компонент не формирует. selected отражается в aria-pressed; Tab, Enter и пробел работают как у нативной кнопки. Current и Selected независимы. Ширина задаётся родителем; title и author занимают каждый не более двух строк с многоточием, полный текст остаётся в доступном имени кнопки. Высота и нижняя линия растут при переносе. Состояние фокуса, сочетание Current + Selected и переменная высота согласованы отдельно и не показаны в SVG. Тема выбирается общей кнопкой Theme в Storybook.",
       },
     },
   },
@@ -101,6 +102,19 @@ function TimelineExample() {
     </div>
   );
 }
+
+export const WithAvatar: Story = {
+  args: {
+    title: "09:15",
+    authorAvatar: <Avatar name="Никита" fallback="Н" size="small" decorative />,
+  },
+  argTypes: { authorAvatar: { control: false } },
+  render: (args) => (
+    <div className="w-[288px]">
+      <VersionItem {...args} />
+    </div>
+  ),
+};
 
 export const Timeline: Story = {
   parameters: {

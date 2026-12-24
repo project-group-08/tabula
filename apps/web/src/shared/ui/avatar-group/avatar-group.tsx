@@ -24,7 +24,7 @@ export function AvatarGroup({ label, children, more }: AvatarGroupProps) {
         <li aria-label={more.label} className={itemClass}>
           <span
             aria-hidden="true"
-            className={`${circleClass} bg-muted text-muted-foreground font-sans text-[13px]/[20px] font-medium`}
+            className={`${circleClass} bg-muted text-muted-foreground font-sans text-[13px]/[20px] font-medium select-none`}
           >
             {more.text}
           </span>

@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/shared/ui/toast";
 
+import { BoardSessionProvider } from "../../model/board-session";
 import { SelectionPanel } from "./selection-panel";
 
 type Patch = (element: BoardElement) => Record<string, unknown> | null;
@@ -43,8 +44,18 @@ const engine = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../lib/upload-media", () => ({
-  uploadMedia: async (file: File) => `https://storage/${file.name}`,
+// Загрузчик отвечает адресом или отказывает с причиной, как настоящий.
+const uploads = vi.hoisted(() => ({ refusal: null as string | null }));
+vi.mock("../../api/board-uploader", () => ({
+  createBoardUploader:
+    (_boardId: string, onFailure: (message: string) => void) =>
+    async (file: File) => {
+      if (uploads.refusal) {
+        onFailure(uploads.refusal);
+        throw new Error(uploads.refusal);
+      }
+      return `https://storage/${file.name}`;
+    },
 }));
 
 vi.mock("apeiro/react", async () => {
@@ -81,6 +92,13 @@ vi.mock("../color-swatch/color-swatch", async (importOriginal) => {
     },
   };
 });
+
+const session = {
+  boardId: "board-1",
+  role: "editor",
+  readOnly: false,
+  user: { id: 1, name: "Никита" },
+} as const;
 
 function moveCamera(bounds: Box) {
   act(() => {
@@ -147,9 +165,11 @@ function setup(
     overlay: { cropping: null, request: vi.fn<() => void>() },
   };
   render(
-    <ToastProvider>
-      <SelectionPanel />
-    </ToastProvider>,
+    <BoardSessionProvider value={session}>
+      <ToastProvider>
+        <SelectionPanel />
+      </ToastProvider>
+    </BoardSessionProvider>,
   );
   return { user: userEvent.setup(), board: engine.board };
 }
@@ -176,13 +196,34 @@ describe("SelectionPanel", () => {
   });
 
   it("отмечает общий цвет выделения", async () => {
-    const { user } = setup([shape("a", "rect", "#dcfce7")]);
+    const { user } = setup([shape("a", "rect", "#bbf7d0")]);
 
     await user.click(screen.getByRole("button", { name: "Заливка" }));
 
     expect(
       await screen.findByRole("radio", { name: "Светло-зелёный" }),
     ).toBeChecked();
+  });
+
+  it("показывает чёрный, серый и белый отдельной строкой над цветами", async () => {
+    const { user } = setup([shape("a", "rect", "#ffffff")]);
+
+    await user.click(screen.getByRole("button", { name: "Заливка" }));
+
+    const group = await screen.findByRole("group", { name: "Заливка" });
+    const rows = [...group.querySelectorAll<HTMLElement>("[data-color-group]")];
+    expect(rows.map((row) => row.dataset.colorGroup)).toEqual([
+      "neutrals",
+      "colors",
+    ]);
+    const [neutrals, colors] = rows.map((row) =>
+      within(row)
+        .getAllByRole("radio")
+        .map((radio) => radio.getAttribute("aria-label")),
+    );
+    expect(neutrals).toEqual(["Чёрный", "Серый", "Белый"]);
+    expect(colors).toHaveLength(12);
+    expect(screen.getByRole("radio", { name: "Белый" })).toBeChecked();
   });
 
   it("копирует и удаляет через меню", async () => {
@@ -509,6 +550,28 @@ describe("SelectionPanel", () => {
         await screen.findByText("Не удалось заменить изображение"),
       ).toBeInTheDocument();
       expect(board.elements.update).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
+    it("называет причину, если файл не загрузился", async () => {
+      vi.stubGlobal(
+        "createImageBitmap",
+        vi.fn(async () => ({ width: 300, height: 100, close: () => {} })),
+      );
+      uploads.refusal = "Картинка больше 10 МБ";
+      const { user, board } = setup([picture()]);
+
+      await user.upload(
+        screen.getByTestId("image-replace-input"),
+        new File(["x"], "huge.png", { type: "image/png" }),
+      );
+
+      expect(
+        await screen.findByText("Картинка больше 10 МБ"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Файл не похож на картинку")).toBeNull();
+      expect(board.elements.update).not.toHaveBeenCalled();
+      uploads.refusal = null;
       vi.unstubAllGlobals();
     });
   });

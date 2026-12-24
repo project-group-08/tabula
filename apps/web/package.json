@@ -13,10 +13,10 @@
     "test": "vitest run",
     "storybook": "storybook dev -p 6006 --no-open",
     "build-storybook": "storybook build --output-dir .next/storybook",
-    "predev": "tsc --project ../../packages/contracts",
-    "prebuild": "tsc --project ../../packages/contracts",
-    "pretest": "tsc --project ../../packages/contracts",
-    "precheck-types": "tsc --project ../../packages/contracts"
+    "predev": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc",
+    "prebuild": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc",
+    "pretest": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc",
+    "precheck-types": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",

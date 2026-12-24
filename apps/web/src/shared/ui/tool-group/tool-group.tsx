@@ -45,7 +45,7 @@ export function ToolGroup({
       selected={selected}
       disabled={disabled}
       onClick={onSelect}
-      className={`${open && !disabled && !selected ? "bg-muted" : ""} disabled:opacity-40`}
+      className={`${open && !disabled && !selected ? "bg-muted" : ""} disabled:opacity-50`}
     >
       {icon}
     </ToolButton>
@@ -64,7 +64,7 @@ export function ToolGroup({
         <MenuTrigger
           disabled={disabled}
           aria-label={menuLabel}
-          className="text-muted-foreground hover:not-disabled:bg-muted data-[popup-open]:bg-muted relative inline-flex h-[36px] w-[24px] cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent p-0 focus-visible:z-10 focus-visible:shadow-[var(--shadow-focus)] focus-visible:outline-2 focus-visible:outline-transparent disabled:cursor-not-allowed disabled:opacity-40"
+          className="text-muted-foreground hover:not-disabled:bg-muted data-[popup-open]:bg-muted relative inline-flex h-[36px] w-[24px] cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent p-0 focus-visible:z-10 focus-visible:shadow-[var(--shadow-focus)] focus-visible:outline-2 focus-visible:outline-transparent disabled:cursor-not-allowed disabled:opacity-50"
         >
           <ChevronDown aria-hidden="true" size={16} strokeWidth={2.25} />
         </MenuTrigger>

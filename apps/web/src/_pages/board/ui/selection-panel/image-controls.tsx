@@ -9,10 +9,10 @@ import { useToast } from "@/shared/ui/toast";
 import { ToolButton } from "@/shared/ui/tool-button";
 import { Tooltip } from "@/shared/ui/tooltip";
 
-import { iconProps } from "../../config/icons";
+import { createBoardUploader } from "../../api/board-uploader";
 import { imageFits } from "../../config/selection";
 import { mediaAccept } from "../../config/tools";
-import { uploadMedia } from "../../lib/upload-media";
+import { useBoardSession } from "../../model/board-session";
 import {
   imageFitPatch,
   readImageFile,
@@ -23,6 +23,7 @@ import {
 
 export function ImageControls({ fit }: { fit: ImageFit }) {
   const board = useBoard();
+  const { boardId } = useBoardSession();
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const selectedId = () => board.selection.ids[0];
@@ -39,18 +40,26 @@ export function ImageControls({ fit }: { fit: ImageFit }) {
   };
 
   const replace = async (target: string, file: File) => {
+    const failed = (description: string) =>
+      toast.add({
+        variant: "error",
+        title: "Не удалось заменить изображение",
+        description,
+      });
+    // Причину отказа загрузки называет загрузчик; иначе файл не прочитался как картинка.
+    let uploadFailed = false;
+    const upload = createBoardUploader(boardId, (message) => {
+      uploadFailed = true;
+      failed(message);
+    });
     try {
-      const media = await readImageFile(file, uploadMedia);
+      const media = await readImageFile(file, upload);
       stopCrop(board);
       board.elements.update([target], (element) =>
         replaceImagePatch(element, media),
       );
     } catch {
-      toast.add({
-        variant: "error",
-        title: "Не удалось заменить изображение",
-        description: "Файл не похож на картинку",
-      });
+      if (!uploadFailed) failed("Файл не похож на картинку");
     }
   };
 
@@ -59,7 +68,7 @@ export function ImageControls({ fit }: { fit: ImageFit }) {
       <Button
         variant="ghost"
         size="small"
-        leadingIcon={<ImageUp {...iconProps} />}
+        leadingIcon={<ImageUp size={16} strokeWidth={2} />}
         onClick={() => input.current?.click()}
       >
         Заменить
@@ -91,7 +100,7 @@ export function ImageControls({ fit }: { fit: ImageFit }) {
               className="size-[32px]"
               onClick={() => setFit(value)}
             >
-              <Icon {...iconProps} />
+              <Icon size={16} strokeWidth={2} />
             </ToolButton>
           </Tooltip>
         ))}

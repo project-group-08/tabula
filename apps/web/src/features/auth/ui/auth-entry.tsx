@@ -17,26 +17,27 @@ import { twMerge } from "tailwind-merge";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
+import { routes, type AuthMode } from "@/shared/routes";
 import { buttonVariants, type ButtonProps } from "@/shared/ui/button";
 import { IconTile } from "@/shared/ui/icon-tile";
 
 import { AuthDialogFrame } from "./auth-dialog-frame";
 import { CheckEmail, EmailForm } from "./email-link-form";
 
-type Mode = "login" | "register";
 const authParam = "auth";
-type DialogState = { open: boolean; mode: Mode; email: string; sent: boolean };
+type DialogState = {
+  open: boolean;
+  mode: AuthMode;
+  email: string;
+  sent: boolean;
+};
 const formTitles = { login: "Вход", register: "Регистрация" } satisfies Record<
-  Mode,
+  AuthMode,
   string
 >;
-const OpenAuthContext = createContext<((mode: Mode) => void) | null>(null);
+const OpenAuthContext = createContext<((mode: AuthMode) => void) | null>(null);
 
-export function authHref(mode: Mode) {
-  return `/?${authParam}=${mode}`;
-}
-
-function OpenAuthFromUrl({ onOpen }: { onOpen: (mode: Mode) => void }) {
+function OpenAuthFromUrl({ onOpen }: { onOpen: (mode: AuthMode) => void }) {
   const mode = useSearchParams()?.get(authParam);
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export function AuthEntry({ children }: { children: ReactNode }) {
   );
   const { open, mode, email, sent } = useStore(store);
   const openAuth = useCallback(
-    (nextMode: Mode) =>
+    (nextMode: AuthMode) =>
       store.setState({ open: true, mode: nextMode, email: "", sent: false }),
     [store],
   );
@@ -128,13 +129,13 @@ export function AuthLink({
   className,
   children,
 }: Pick<ButtonProps, "variant" | "size" | "className" | "children"> & {
-  mode: Mode;
+  mode: AuthMode;
 }) {
   const open = useContext(OpenAuthContext);
 
   return (
     <Link
-      href={authHref(mode)}
+      href={routes.auth(mode)}
       className={twMerge(buttonVariants({ variant, size }), className)}
       aria-haspopup={open ? "dialog" : undefined}
       onClick={(event) => {
