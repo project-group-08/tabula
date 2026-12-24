@@ -15,6 +15,7 @@ model User {
   created_at        DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
   updated_at        DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
+  profile                  UserProfile?
   sessions                 Session[]
   personal_workspace       Workspace?           @relation("PersonalWorkspace")
   created_workspaces       Workspace[]          @relation("WorkspaceCreator")
@@ -30,6 +31,18 @@ model User {
   uploaded_assets          Asset[]
 
   @@map("users")
+}
+
+model UserProfile {
+  user_id          Int     @id
+  avatar_key       String? @db.VarChar
+  tg_chat_id       BigInt? @unique
+  tg_status        Boolean @default(false)
+  tg_notifications Boolean @default(false)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("user_profile")
 }
 
 model EmailVerificationToken {

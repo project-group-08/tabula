@@ -6,6 +6,7 @@ import { AuthModule } from "./modules/auth/auth.module.js";
 import { BoardsModule } from "./modules/boards/boards.module.js";
 import { CommentsModule } from "./modules/comments/comments.module.js";
 import { FilesModule } from "./modules/files/files.module.js";
+import { UsersModule } from "./modules/users/users.module.js";
 import { VersionsModule } from "./modules/versions/versions.module.js";
 import { WorkspacesModule } from "./modules/workspaces/workspaces.module.js";
 
@@ -13,6 +14,7 @@ import { WorkspacesModule } from "./modules/workspaces/workspaces.module.js";
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     AuthModule,
+    UsersModule,
     WorkspacesModule,
     BoardsModule,
     CommentsModule,
