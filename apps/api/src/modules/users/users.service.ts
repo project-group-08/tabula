@@ -4,6 +4,7 @@ import type { Profile, UpdateProfile } from "@tabula/contracts/http/profile";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import type { SessionUser } from "../auth/session-request.js";
+import { avatarUrl } from "./avatar.service.js";
 
 const settingsSelect = {
   avatar_key: true,
@@ -26,6 +27,9 @@ function toProfile(
     email: user.email,
     username: user.username,
     avatarKey: user.profile?.avatar_key ?? null,
+    avatarUrl: user.profile?.avatar_key
+      ? avatarUrl(user.id, user.profile.avatar_key)
+      : null,
     tgStatus: user.profile?.tg_status ?? false,
     tgNotifications: user.profile?.tg_notifications ?? false,
   };

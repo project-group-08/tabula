@@ -16,6 +16,13 @@ export const WORKSPACE_LOGO_MIME_TYPES = ["image/png", "image/jpeg"] as const;
 
 export const WORKSPACE_LOGO_MAX_SIZE = 2 * 1024 * 1024;
 
+export const AVATAR_MAX_SIZE = 2 * 1024 * 1024;
+export const AVATAR_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+
 // Клиент Apeiro при входе шлёт документ целиком и сразу повторяет его апдейтом,
 // поэтому один лимит на сообщение с документом и на апдейт.
 export const BOARD_DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
