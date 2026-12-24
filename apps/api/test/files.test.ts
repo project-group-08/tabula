@@ -1,4 +1,4 @@
-import { chmod, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { FILE_MAX_SIZE } from "@tabula/contracts/common";
@@ -179,7 +179,12 @@ it("сохраняет имя файла в UTF-8 без пути и по дли
 it("помечает загрузку failed, если хранилище не записало файл", async () => {
   const database = mockDatabase();
   app = await setupBoardApp(database);
-  await chmod(app.storageDir, 0o500);
+  vi.spyOn(app.get(FileStorage), "put").mockImplementationOnce(
+    async (_key, source) => {
+      source.destroy();
+      throw new Error("Хранилище недоступно");
+    },
+  );
 
   const response = await upload(app.url, png, "image/png");
 
@@ -187,7 +192,6 @@ it("помечает загрузку failed, если хранилище не �
   expect([...database.assets.values()].map(({ status }) => status)).toEqual([
     "failed",
   ]);
-  await chmod(app.storageDir, 0o700);
 });
 
 it("не делает файл готовым, если доску удалили во время загрузки", async () => {

@@ -27,6 +27,7 @@ NestJS 12, Socket.IO 4 и Prisma 7 ([ADR-0009](../../docs/adr/0009-nestjs-prisma
 - Сессия: короткий access и refresh с ротацией в cookie с флагами HttpOnly, Secure и SameSite.
 - Фронт и API на одном домене через Caddy ([ADR-0004](../../docs/adr/0004-single-domain-caddy.md)): CORS не включаем.
 - Ключи LLM, S3, Telegram и SMTP живут только здесь и в `apps/worker`.
+- Вложения досок и логотипы проходят через API и `FileStorage`. На VPS используем закрытые бакеты Yandex Object Storage, локально и в тестах — локальное хранилище ([ADR-0025](../../docs/adr/0025-yandex-object-storage.md)).
 - Схему базы меняем только миграциями Prisma из репозитория (`apps/api/prisma`).
 - Все даты храним в UTC в `timestamp(6)`. Разрешения храним в БД и проверяем в области соответствующего пространства или доски ([ADR-0015](../../docs/adr/0015-access-matrix-and-utc.md)).
 - Роль на доске даёт участие в пространстве (`workspace_members`, все его доски) или в самой доске (`board_members`, только она); если есть обе, действует более сильная ([ADR-0024](../../docs/adr/0024-board-members.md)). Считает её только `BoardAccessPolicy`.
