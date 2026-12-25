@@ -13,7 +13,7 @@
     "predev": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate",
     "prebuild": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate",
     "pretest": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate",
-    "precheck-types": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate"
+    "precheck-types": "prisma generate"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "catalog:",
