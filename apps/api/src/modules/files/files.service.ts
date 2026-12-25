@@ -7,6 +7,7 @@ import {
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
+  UnauthorizedException,
   UnsupportedMediaTypeException,
 } from "@nestjs/common";
 import { FILE_MIME_TYPES, canEditBoard } from "@tabula/contracts/common";
@@ -19,6 +20,7 @@ import {
 
 import { type Asset, Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { SessionService } from "../auth/session.service.js";
 import { type BoardAccess, BoardsService } from "../boards/boards.service.js";
 import { AssetsService } from "./assets.service.js";
 import { parseByteRange } from "./byte-range.js";
@@ -42,6 +44,7 @@ export class FilesService {
     @Inject(FileStorage) private readonly storage: FileStorage,
     @Inject(AssetsService) private readonly assets: AssetsService,
     @Inject(BoardsService) private readonly boards: BoardsService,
+    @Inject(SessionService) private readonly sessions: SessionService,
   ) {}
 
   async upload(
@@ -67,10 +70,16 @@ export class FilesService {
 
       const record = await this.boards
         .getAccess(user, board.id, sessionId)
-        .then(({ role }) => {
+        .then(async ({ role }) => {
           if (!canEditBoard(role)) {
             throw new ForbiddenException("Недостаточно прав на доске");
           }
+          // После выхода Redis ещё может хранить ссылку отозванной сессии.
+          if (
+            !sessionId ||
+            !(await this.sessions.activeUntil(BigInt(sessionId)))
+          )
+            throw new UnauthorizedException();
           return this.prisma.asset.update({
             where: {
               id,

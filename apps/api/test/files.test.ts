@@ -5,6 +5,7 @@ import { FILE_MAX_SIZE } from "@tabula/contracts/common";
 import { BoardFileSchema } from "@tabula/contracts/http/files";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { SessionLinks } from "../src/modules/auth/session-links.js";
 import { AssetsService } from "../src/modules/files/assets.service.js";
 import { FileStorage } from "../src/modules/files/file-storage.js";
 import {
@@ -253,6 +254,28 @@ it("не привязывает файл к доске с тем же id в др
   const response = await upload(app.url, png, "image/png");
 
   expect(response.status).toBe(404);
+  expect([...database.assets.values()]).toMatchObject([{ status: "deleted" }]);
+  expect(await readdir(join(app.storageDir, "boards", boardId))).toEqual([]);
+});
+
+it("удаляет загрузку после выхода, даже если в Redis осталась ссылка редактора", async () => {
+  const database = mockDatabase(guestId);
+  const shareLink = {
+    findUnique: () => Promise.resolve({ role: "editor" }),
+  };
+  const withLinks = { ...database, shareLink };
+  app = await setupBoardApp(withLinks);
+  vi.spyOn(app.get(SessionLinks), "get").mockResolvedValue(crypto.randomUUID());
+  const create = database.asset.create.getMockImplementation()!;
+  database.asset.create.mockImplementationOnce(async (query) => {
+    const record = await create(query);
+    database.revokedSessions.add(BigInt(guestId));
+    return record;
+  });
+
+  const response = await upload(app.url, png, "image/png");
+
+  expect(response.status).toBe(401);
   expect([...database.assets.values()]).toMatchObject([{ status: "deleted" }]);
   expect(await readdir(join(app.storageDir, "boards", boardId))).toEqual([]);
 });
