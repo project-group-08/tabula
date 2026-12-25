@@ -24,6 +24,8 @@ import type {
 import { toUserSummary } from "../../common/user-summary.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { SessionService } from "../auth/session.service.js";
+import type { SocketUserData } from "../auth/socket-auth.js";
 import { BoardAccessNotifier } from "./access/board-access.notifier.js";
 import { BoardAccessPolicy } from "./access/board-access.policy.js";
 import { BoardEventsService } from "./events/board-events.service.js";
@@ -50,6 +52,8 @@ export type BoardRecord = {
 type BoardWithTrashRecord = BoardRecord & { deleted_at: Date | null };
 
 export type BoardAccess = {
+  permanentRole: BoardRole | null;
+  sessionId?: string;
   user: UserSummary;
   board: BoardRecord;
   role: BoardRole;
@@ -63,21 +67,41 @@ export class BoardsService {
     @Inject(BoardEventsService) private readonly events: BoardEventsService,
     @Inject(BoardDocumentStore) private readonly store: BoardDocumentStore,
     @Inject(BoardAccessNotifier) private readonly notifier: BoardAccessNotifier,
+    @Inject(SessionService) private readonly sessions: SessionService,
   ) {}
 
-  async getAccess(user: UserSummary, boardId: string): Promise<BoardAccess> {
-    const board = await this.prisma.board.findFirst({
+  async getSocketAccess(data: SocketUserData, boardId: string) {
+    if (!(await this.sessions.activeUntil(BigInt(data.sessionId))))
+      throw boardNotFound();
+    return this.getAccess(data.user, boardId, data.sessionId);
+  }
+
+  async getAccess(
+    user: UserSummary,
+    boardId: string,
+    sessionId?: string,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<BoardAccess> {
+    const board = await tx.board.findFirst({
       where: { id: boardId, deleted_at: null },
       select: boardSelect,
     });
-    const role = board ? await this.policy.getRole(user.id, board) : null;
+    const access = board
+      ? await this.policy.resolve(user.id, board, sessionId, tx)
+      : null;
 
     // Без доступа отвечаем так же, как на несуществующую доску: id чужих досок не раскрываем.
-    if (!board || !role) {
+    if (!board || !access?.role) {
       throw boardNotFound();
     }
 
-    return { user, board, role };
+    return {
+      user,
+      board,
+      role: access.role,
+      permanentRole: access.permanentRole,
+      ...(sessionId ? { sessionId } : {}),
+    };
   }
 
   // Повтор с тем же id возвращает уже созданную доску: клиент мог не получить ответ.

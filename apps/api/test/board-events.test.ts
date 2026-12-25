@@ -1,8 +1,12 @@
 import { Logger, NotFoundException } from "@nestjs/common";
-import { BOARD_EVENTS_NAMESPACE } from "@tabula/contracts/ws";
+import {
+  BOARD_EVENTS_NAMESPACE,
+  type AccessChanged,
+} from "@tabula/contracts/ws";
 import { Socket } from "socket.io";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { SessionLinks } from "../src/modules/auth/session-links.js";
 import { BoardAccessNotifier } from "../src/modules/boards/access/board-access.notifier.js";
 import { BoardsService } from "../src/modules/boards/boards.service.js";
 import { BoardEventsService } from "../src/modules/boards/events/board-events.service.js";
@@ -29,6 +33,7 @@ import {
 let app: Awaited<ReturnType<typeof setupBoardApp>> | undefined;
 
 afterEach(async () => {
+  vi.useRealTimers();
   closeSockets();
   await app?.close();
   app = undefined;
@@ -152,6 +157,152 @@ it("отключает канал событий, когда сессию ото
   database.revokedSessions.add(BigInt(ownerId));
 
   await expect(closed).resolves.toBe("io server disconnect");
+});
+
+it("сообщает о возврате к роли наблюдателя после потери привязки ссылки", async () => {
+  const database = mockDatabase(ownerId, "viewer");
+  const shareLink = {
+    findUnique: () => Promise.resolve({ role: "editor" }),
+  };
+  const withLinks = { ...database, shareLink };
+  app = await setupBoardApp(withLinks);
+  const link = vi
+    .spyOn(app.get(SessionLinks), "get")
+    .mockResolvedValue(crypto.randomUUID());
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const { socket, result } = await subscribe(guestCookie);
+  expect(result).toEqual({ ok: true, role: "editor" });
+  const changed = vi.fn<(message: AccessChanged) => void>();
+  socket.on("access:changed", changed);
+  link.mockResolvedValue(null);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await vi.waitFor(() =>
+    expect(changed).toHaveBeenCalledWith({ boardId, role: "viewer" }),
+  );
+  await vi.advanceTimersByTimeAsync(30_000);
+  await expect(silence(socket, "access:changed")).resolves.toBe(true);
+  expect(changed).toHaveBeenCalledTimes(1);
+});
+
+it("при сбое БД приостанавливает события и восстанавливает подписку после проверки", async () => {
+  app = await setupBoardApp(mockDatabase());
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const { socket } = await subscribe();
+  const changed = vi.fn<(message: AccessChanged) => void>();
+  socket.on("access:changed", changed);
+  vi.spyOn(app.get(BoardsService), "getSocketAccess").mockRejectedValueOnce(
+    new Error("БД недоступна"),
+  );
+  const events = app.get(BoardEventsService);
+  await vi.advanceTimersByTimeAsync(30_000);
+  const blocked = silence(socket, "board:version-created");
+  events.emit(boardId, "board:version-created", { boardId });
+  await expect(blocked).resolves.toBe(true);
+  expect(changed).not.toHaveBeenCalled();
+  const resumed = next(socket, "board:resumed");
+  await vi.advanceTimersByTimeAsync(30_000);
+  await expect(resumed).resolves.toEqual({ boardId });
+  const received = next(socket, "board:version-created");
+  events.emit(boardId, "board:version-created", { boardId });
+  await expect(received).resolves.toEqual({ boardId });
+});
+
+it("повторяет пересчёт после сбоя уведомления об отзыве ссылки на обоих каналах", async () => {
+  const database = mockDatabase();
+  const shareLink = {
+    findUnique: vi
+      .fn<() => Promise<{ role: string } | null>>()
+      .mockResolvedValue({ role: "viewer" }),
+  };
+  const withLinks = { ...database, shareLink };
+  app = await setupBoardApp(withLinks);
+  vi.spyOn(app.get(SessionLinks), "get").mockResolvedValue(crypto.randomUUID());
+  const { socket } = await subscribe(guestCookie);
+  const document = await joinBoard(app.origin, guestCookie);
+  shareLink.findUnique.mockResolvedValue(null);
+  const changed = next(socket, "access:changed");
+  const closed = next(document.socket, "disconnect");
+  vi.spyOn(app.get(BoardEventsService), "refreshAccess").mockRejectedValueOnce(
+    new Error("Redis"),
+  );
+  vi.spyOn(app.get(BoardRoomsService), "refreshAccess").mockRejectedValueOnce(
+    new Error("Redis"),
+  );
+  await app.get(BoardAccessNotifier).refresh("board", boardId.toUpperCase());
+  await expect(changed).resolves.toEqual({ boardId, role: null });
+  await expect(closed).resolves.toBe("io server disconnect");
+});
+
+it("при повторном сбое пересчёта блокирует обе рассылки до проверки прав", async () => {
+  const database = mockDatabase(ownerId, "viewer");
+  app = await setupBoardApp(database);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const { socket } = await subscribe(guestCookie);
+  const document = await joinBoard(app.origin, guestCookie);
+  database.members.delete(guestId);
+  const errors = vi.fn<(reason: string) => void>();
+  document.socket.on("apeiro:error", errors);
+  const events = app.get(BoardEventsService);
+  vi.spyOn(events, "refreshAccess").mockRejectedValue(new Error("Redis"));
+  vi.spyOn(app.get(BoardRoomsService), "refreshAccess").mockRejectedValue(
+    new Error("Redis"),
+  );
+  await expect(
+    app.get(BoardAccessNotifier).refresh("board", boardId),
+  ).rejects.toThrow("Не удалось обновить подключения");
+  const blocked = silence(socket, "board:version-created");
+  events.emit(boardId, "board:version-created", { boardId });
+  await expect(blocked).resolves.toBe(true);
+  expect(document.socket.connected).toBe(false);
+  expect(errors).toHaveBeenCalledWith("Не удалось проверить доступ к доске");
+  const revoked = next(socket, "access:changed");
+  await vi.advanceTimersByTimeAsync(30_000);
+  await expect(revoked).resolves.toEqual({ boardId, role: null });
+});
+
+it("запоздалый сбой не затрагивает новые подключения к той же доске", async () => {
+  app = await setupBoardApp(mockDatabase());
+  const events = app.get(BoardEventsService);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const checking = vi
+    .spyOn(events, "refreshAccess")
+    .mockImplementation(async () => {
+      await gate;
+      throw new Error("Redis");
+    });
+  vi.spyOn(app.get(BoardRoomsService), "refreshAccess").mockRejectedValue(
+    new Error("Redis"),
+  );
+  const refresh = app.get(BoardAccessNotifier).refresh("board", boardId);
+  await vi.waitFor(() => expect(checking).toHaveBeenCalled());
+  const { socket } = await subscribe();
+  const document = await joinBoard(app.origin);
+  release();
+  await expect(refresh).rejects.toThrow("Не удалось обновить подключения");
+  const received = next(socket, "board:version-created");
+  events.emit(boardId, "board:version-created", { boardId });
+  await expect(received).resolves.toEqual({ boardId });
+  expect(document.socket.connected).toBe(true);
+});
+
+it("сбой проверки подписок не отключает проверенный сокет документа", async () => {
+  app = await setupBoardApp(mockDatabase());
+  const document = await joinBoard(app.origin);
+  const rooms = app.get(BoardRoomsService);
+  const refresh = vi.spyOn(rooms, "refreshAccess");
+  const disconnect = vi.spyOn(rooms, "disconnectUnverified");
+  vi.spyOn(app.get(BoardEventsService), "refreshAccess").mockRejectedValue(
+    new Error("Redis"),
+  );
+  await expect(
+    app.get(BoardAccessNotifier).refresh("board", boardId),
+  ).rejects.toThrow("Не удалось обновить подключения");
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(disconnect).not.toHaveBeenCalled();
+  expect(document.socket.connected).toBe(true);
 });
 
 it("ограничивает частоту подписок", async () => {

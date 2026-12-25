@@ -34,6 +34,7 @@ services:
       REDIS_URL: redis://redis:6379
       APP_URL: ${APP_URL:?Set the public application URL}
       MAIL_QUEUE_KEY: ${MAIL_QUEUE_KEY:?Set the mail queue key}
+      SHARE_LINK_KEY: ${SHARE_LINK_KEY:?Set the share link key}
       TRUSTED_PROXY: ${TRUSTED_PROXY:-}
       FILE_STORAGE_DRIVER: s3
       S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET}

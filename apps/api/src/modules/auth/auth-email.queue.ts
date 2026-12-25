@@ -13,14 +13,33 @@ import {
   type AuthEmailJob,
   type AuthEmailPayload,
 } from "@tabula/contracts/jobs/auth-email";
+import {
+  INVITATION_EMAIL_QUEUE,
+  InvitationEmailPayloadSchema,
+  type InvitationEmailPayload,
+} from "@tabula/contracts/jobs/invitation-email";
 import { Queue } from "bullmq";
 
 @Injectable()
 export class AuthEmailQueue implements OnModuleDestroy {
-  private queue?: Queue<AuthEmailJob>;
+  private readonly queues = new Map<string, Queue<AuthEmailJob>>();
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
-  async enqueue(payload: AuthEmailPayload) {
+  enqueue(payload: AuthEmailPayload) {
+    return this.send(AUTH_EMAIL_QUEUE, payload);
+  }
+
+  invite(payload: InvitationEmailPayload) {
+    return this.send(
+      INVITATION_EMAIL_QUEUE,
+      InvitationEmailPayloadSchema.parse(payload),
+    );
+  }
+
+  private async send(
+    name: string,
+    payload: AuthEmailPayload | InvitationEmailPayload,
+  ) {
     const key = Buffer.from(
       MailQueueKeySchema.parse(
         this.config.getOrThrow<string>("MAIL_QUEUE_KEY"),
@@ -33,8 +52,9 @@ export class AuthEmailQueue implements OnModuleDestroy {
       cipher.update(JSON.stringify(payload), "utf8"),
       cipher.final(),
     ]);
-    if (!this.queue) {
-      this.queue = new Queue<AuthEmailJob>(AUTH_EMAIL_QUEUE, {
+    let queue = this.queues.get(name);
+    if (!queue) {
+      queue = new Queue<AuthEmailJob>(name, {
         connection: {
           url: this.config.getOrThrow<string>("REDIS_URL"),
           enableOfflineQueue: false,
@@ -49,14 +69,15 @@ export class AuthEmailQueue implements OnModuleDestroy {
           removeOnFail: { count: 1000 },
         },
       });
-      this.queue.on("error", () =>
+      this.queues.set(name, queue);
+      queue.on("error", () =>
         Logger.warn("Соединение с очередью почты недоступно", "AuthEmailQueue"),
       );
     }
     let timer: NodeJS.Timeout | undefined;
     try {
       await Promise.race([
-        this.queue.waitUntilReady(),
+        queue.waitUntilReady(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error("Очередь недоступна")),
@@ -64,7 +85,7 @@ export class AuthEmailQueue implements OnModuleDestroy {
           );
         }),
       ]);
-      await this.queue.add(AUTH_EMAIL_QUEUE, {
+      await queue.add(name, {
         iv: iv.toString("base64url"),
         tag: cipher.getAuthTag().toString("base64url"),
         ciphertext: ciphertext.toString("base64url"),
@@ -75,6 +96,6 @@ export class AuthEmailQueue implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    await this.queue?.close();
+    await Promise.all([...this.queues.values()].map((queue) => queue.close()));
   }
 }

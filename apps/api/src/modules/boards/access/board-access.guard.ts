@@ -42,6 +42,7 @@ export class BoardAccessGuard implements CanActivate {
     const access = await this.boards.getAccess(
       toUserSummary(user),
       boardId.data,
+      request.sessionId?.toString(),
     );
     const roles = this.reflector.get(BoardRoles, context.getHandler());
     if (roles && !roles.includes(access.role)) {

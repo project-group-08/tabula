@@ -25,7 +25,6 @@ const AWARENESS_BURST = 120;
 const SYNCS_PER_SECOND = 1;
 const SYNCS_BURST = 5;
 
-const PRESENCE_ACCESS_CHECK_MS = 10_000;
 const ACCESS_CHECK_MS = 30_000;
 const PENDING_BYTES_MAX = 2 * BOARD_DOCUMENT_MAX_BYTES;
 
@@ -51,7 +50,6 @@ export class BoardConnection {
     AWARENESS_BURST,
   );
   private readonly syncLimiter = new RateLimiter(SYNCS_PER_SECOND, SYNCS_BURST);
-  private accessCheckedAt = 0;
   private accessCheck: Promise<void> | undefined;
 
   constructor(
@@ -116,7 +114,10 @@ export class BoardConnection {
         );
       }
 
-      const { role } = await this.boards.getAccess(this.user, roomId);
+      const { role } = await this.boards.getSocketAccess(
+        this.socket.data,
+        roomId,
+      );
       if (this.closed) {
         return;
       }
@@ -134,10 +135,12 @@ export class BoardConnection {
         await this.socket.join(
           entered ? [room.channel, room.pendingRoom] : room.channel,
         );
-        const access = await this.boards.getAccess(this.user, roomId);
+        const access = await this.boards.getSocketAccess(
+          this.socket.data,
+          roomId,
+        );
         await this.socket.leave(room.pendingRoom);
         this.role = access.role;
-        this.accessCheckedAt = Date.now();
         const state = await this.rooms.syncClient(
           room,
           update,
@@ -197,9 +200,11 @@ export class BoardConnection {
     }
 
     try {
-      const { role } = await this.boards.getAccess(this.user, room.boardId);
+      const { role } = await this.boards.getSocketAccess(
+        this.socket.data,
+        room.boardId,
+      );
       this.role = role;
-      this.accessCheckedAt = Date.now();
       if (room.closed) {
         throw new BoardSyncError("Доска недоступна");
       }
@@ -225,15 +230,8 @@ export class BoardConnection {
       this.reject(error);
       return;
     }
-    if (
-      this.accessCheck ||
-      Date.now() - this.accessCheckedAt >= PRESENCE_ACCESS_CHECK_MS
-    ) {
-      this.heldAwareness = update;
-      this.recheckAccessInBackground(room.boardId);
-      return;
-    }
-    this.publishAwareness(room, update);
+    this.heldAwareness = update;
+    this.recheckAccessInBackground(room.boardId);
   }
 
   private publishAwareness(room: BoardRoom, raw: Uint8Array) {
@@ -266,19 +264,15 @@ export class BoardConnection {
   }
 
   private recheckAccessInBackground(boardId: string) {
-    if (
-      this.accessCheck ||
-      Date.now() - this.accessCheckedAt < PRESENCE_ACCESS_CHECK_MS
-    ) {
+    if (this.accessCheck) {
       return;
     }
 
     this.accessCheck = this.boards
-      .getAccess(this.user, boardId)
+      .getSocketAccess(this.socket.data, boardId)
       .then(
         ({ role }) => {
           this.role = role;
-          this.accessCheckedAt = Date.now();
           const held = this.heldAwareness;
           this.heldAwareness = undefined;
           if (held && this.room && !this.closed) {
@@ -287,12 +281,9 @@ export class BoardConnection {
         },
         (error: unknown) => {
           this.heldAwareness = undefined;
-          if (error instanceof HttpException) {
-            this.reject(error);
-            this.socket.disconnect(true);
-          } else {
-            this.log(error);
-          }
+          // Пока права не подтверждены, нельзя оставлять сокет в рассылке.
+          this.reject(error);
+          this.socket.disconnect(false);
         },
       )
       .finally(() => {

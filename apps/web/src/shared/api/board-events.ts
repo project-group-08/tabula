@@ -2,6 +2,7 @@ import {
   AccessChangedSchema,
   BOARD_EVENTS_NAMESPACE,
   BoardMetaChangedSchema,
+  BoardSubscriptionSchema,
   BoardVersionCreatedSchema,
   BoardVersionRestoredSchema,
   CommentChangedSchema,
@@ -108,6 +109,10 @@ function eventsSocket() {
   events.on("disconnect", (reason) => {
     if (reason === "io server disconnect") refreshAndReconnect();
   });
+  events.on(
+    "board:resumed",
+    dispatch(BoardSubscriptionSchema, (h) => h.onSubscribed),
+  );
   events.on(
     "access:changed",
     dispatch(AccessChangedSchema, (h) => h.onAccessChanged),

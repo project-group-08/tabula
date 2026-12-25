@@ -792,6 +792,21 @@ it("не публикует присутствие участника, дост�
   await vi.waitFor(() => expect(guest.socket.connected).toBe(false));
 });
 
+it("прекращает выдачу документа, если фоновая проверка не подтвердила доступ", async () => {
+  const { app } = await start();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const { socket } = await join();
+    vi.spyOn(app.get(BoardsService), "getSocketAccess").mockRejectedValueOnce(
+      new Error("БД недоступна"),
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(() => expect(socket.connected).toBe(false));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("отключает молчащий сокет, доступ которого закрыли", async () => {
   const { app } = await start();
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
