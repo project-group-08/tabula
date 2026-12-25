@@ -319,6 +319,11 @@ export class BoardRoomsService {
     }
   }
 
+  disconnectUnverified(boardId: string) {
+    // При сбое fetchSockets нельзя полагаться на повторное получение списка.
+    this.server?.in(boardChannel(boardId)).disconnectSockets(false);
+  }
+
   disconnectAll(boardId: string, reason: string) {
     return this.disconnect(boardId, reason, () => true);
   }

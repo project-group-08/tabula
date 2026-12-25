@@ -57,7 +57,8 @@ export class ShareLinksService {
         return this.secret.response(row);
       }
       if (action === "delete") {
-        if (!row) throw missing();
+        // Прошлый DELETE мог зафиксироваться до сбоя уведомления сокетов.
+        if (!row) return null;
         await tx.shareLink.delete({ where: { id: row.id } });
         return;
       }
@@ -82,6 +83,7 @@ export class ShareLinksService {
     });
     if (action !== "get" && target.target === "board")
       await this.notifier.refresh("board", target.targetId);
+    if (result === null) throw missing();
     return result;
   }
 

@@ -13,8 +13,11 @@ import { z } from "zod";
 import { AppModule } from "../src/app.module.js";
 import { ACCESS_COOKIE } from "../src/modules/auth/session-cookies.js";
 import { SessionLinks } from "../src/modules/auth/session-links.js";
+import { BoardAccessNotifier } from "../src/modules/boards/access/board-access.notifier.js";
 import { BoardAccessPolicy } from "../src/modules/boards/access/board-access.policy.js";
+import { InviteAccess } from "../src/modules/invites/invite-access.js";
 import { InvitesModule } from "../src/modules/invites/invites.module.js";
+import { ShareLinksService } from "../src/modules/invites/share-links.service.js";
 import { ShareSecret } from "../src/modules/invites/share-secret.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 import {
@@ -124,6 +127,44 @@ it("привязывает зашифрованный секрет к типу �
     new ConfigService({ SHARE_LINK_KEY: key, MAIL_QUEUE_KEY: key }),
   );
   expect(() => shared.issue(target)).toThrow("Не задан отдельный ключ ссылок");
+});
+
+it("повторный DELETE отсутствующей ссылки перепроверяет подключения и сохраняет 404", async () => {
+  const target = { target: "board", targetId: boardId } as const;
+  const refresh = vi.fn<BoardAccessNotifier["refresh"]>();
+  const tx = { shareLink: { findFirst: () => Promise.resolve(null) } };
+  const module = await Test.createTestingModule({
+    providers: [
+      ShareLinksService,
+      {
+        provide: PrismaService,
+        useValue: {
+          $transaction: (run: (client: typeof tx) => Promise<unknown>) =>
+            run(tx),
+        },
+      },
+      {
+        provide: InviteAccess,
+        useValue: {
+          resource: () => target,
+          lockAuthor: vi.fn<InviteAccess["lockAuthor"]>(),
+          require: vi.fn<InviteAccess["require"]>(),
+        },
+      },
+      { provide: BoardAccessNotifier, useValue: { refresh } },
+      { provide: SessionLinks, useValue: {} },
+      { provide: BoardAccessPolicy, useValue: {} },
+      { provide: ShareSecret, useValue: {} },
+    ],
+  }).compile();
+  try {
+    await expect(
+      module.get(ShareLinksService).manage(1, target, "delete"),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(refresh).toHaveBeenCalledWith("board", boardId);
+  } finally {
+    await module.close();
+  }
 });
 
 it("разделяет сессии бывшего автора, учитывает членство и актуальную ссылку только своей доски", async () => {

@@ -94,6 +94,12 @@ export class BoardEventsService {
     }
   }
 
+  pauseDelivery(boardId: string) {
+    this.namespace
+      ?.in(boardEventsChannel(boardId))
+      .socketsJoin(boardEventsPendingRoom(boardId));
+  }
+
   notifyBoardDeleted(boardId: string) {
     const channel = boardEventsChannel(boardId);
     this.namespace?.to(channel).emit("access:changed", { boardId, role: null });

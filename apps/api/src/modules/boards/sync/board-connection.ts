@@ -281,12 +281,9 @@ export class BoardConnection {
         },
         (error: unknown) => {
           this.heldAwareness = undefined;
-          if (error instanceof HttpException) {
-            this.reject(error);
-            this.socket.disconnect(true);
-          } else {
-            this.log(error);
-          }
+          // Пока права не подтверждены, нельзя оставлять сокет в рассылке.
+          this.reject(error);
+          this.socket.disconnect(false);
         },
       )
       .finally(() => {
