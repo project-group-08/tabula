@@ -17,6 +17,7 @@ import {
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
+  ApiOperation,
 } from "@nestjs/swagger";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import { BoardIdSchema } from "@tabula/contracts/common";
@@ -28,6 +29,8 @@ import {
   type UpdateBoard,
 } from "@tabula/contracts/http/boards";
 
+import { ApiErrorResponse } from "../../common/api-error-response.decorator.js";
+import { ApiBoardResource } from "../../common/api-resource.decorator.js";
 import { toUserSummary } from "../../common/user-summary.js";
 import { userThrottle } from "../../common/user-throttle.js";
 import { AuthJsonGuard, AuthOriginGuard } from "../auth/auth-request.guard.js";
@@ -44,10 +47,12 @@ import { type BoardAccess, BoardsService, toBoard } from "./boards.service.js";
 const copyThrottle = userThrottle(30);
 
 @Controller("boards")
+@ApiBoardResource("Доски")
 export class BoardsController {
   constructor(@Inject(BoardsService) private readonly boards: BoardsService) {}
 
   @Get(":boardId")
+  @ApiOperation({ summary: "Получить доску" })
   @UseGuards(SessionGuard, BoardAccessGuard)
   @Header("Cache-Control", "no-store")
   @ApiOkResponse({ standardSchema: BoardSchema })
@@ -56,6 +61,16 @@ export class BoardsController {
   }
 
   @Patch(":boardId")
+  @ApiOperation({ summary: "Переименовать доску" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Требуется application/json",
+  )
   @UseGuards(AuthOriginGuard, AuthJsonGuard, SessionGuard, BoardAccessGuard)
   @BoardRoles(["owner"])
   @Header("Cache-Control", "no-store")
@@ -69,6 +84,21 @@ export class BoardsController {
   }
 
   @Post(":boardId/copy")
+  @ApiOperation({ summary: "Скопировать доску" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(
+    HttpStatus.CONFLICT,
+    "Конфликт с текущим состоянием ресурса",
+  )
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Требуется application/json",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов")
   @UseGuards(
     AuthOriginGuard,
     AuthJsonGuard,
@@ -88,6 +118,11 @@ export class BoardsController {
   }
 
   @Delete(":boardId")
+  @ApiOperation({ summary: "Переместить доску в корзину" })
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
   @UseGuards(AuthOriginGuard, SessionGuard, BoardAccessGuard)
   @BoardRoles(["owner"])
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -97,6 +132,16 @@ export class BoardsController {
   }
 
   @Delete(":boardId/permanent")
+  @ApiOperation({ summary: "Удалить доску из корзины навсегда" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(
+    HttpStatus.CONFLICT,
+    "Конфликт с текущим состоянием ресурса",
+  )
   @UseGuards(AuthOriginGuard, SessionGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
@@ -112,6 +157,12 @@ export class BoardsController {
   }
 
   @Post(":boardId/restore")
+  @ApiOperation({ summary: "Восстановить доску из корзины" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
   @UseGuards(AuthOriginGuard, SessionGuard)
   @Header("Cache-Control", "no-store")
   @HttpCode(HttpStatus.OK)

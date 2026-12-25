@@ -19,15 +19,28 @@ import {
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { ApiCreatedResponse } from "@nestjs/swagger";
+import {
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiResponse,
+} from "@nestjs/swagger";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import {
   BOARD_EDIT_ROLES,
   FILE_MAX_SIZE,
+  FILE_MIME_TYPES,
   FileIdSchema,
 } from "@tabula/contracts/common";
 import { BoardFileSchema } from "@tabula/contracts/http/files";
 
+import { ApiErrorResponse } from "../../common/api-error-response.decorator.js";
+import {
+  ApiBoardResource,
+  ApiFileUpload,
+  binaryContent,
+} from "../../common/api-resource.decorator.js";
 import { userThrottle } from "../../common/user-throttle.js";
 import { AuthOriginGuard } from "../auth/auth-request.guard.js";
 import { SessionGuard } from "../auth/session.guard.js";
@@ -43,10 +56,13 @@ import {
 } from "./files.service.js";
 
 @Controller("boards/:boardId/files")
+@ApiBoardResource("Файлы доски")
 export class FilesController {
   constructor(@Inject(FilesService) private readonly files: FilesService) {}
 
   @Post()
+  @ApiOperation({ summary: "Загрузить вложение" })
+  @ApiFileUpload()
   @UseGuards(AuthOriginGuard, SessionGuard, ThrottlerGuard, BoardAccessGuard)
   @Throttle(userThrottle(30))
   @BoardRoles(BOARD_EDIT_ROLES)
@@ -73,6 +89,22 @@ export class FilesController {
   }
 
   @Get(":fileId")
+  @ApiOperation({ summary: "Получить файл или диапазон байтов" })
+  @ApiHeader({ name: "Range", required: false, example: "bytes=0-1023" })
+  @ApiOkResponse({
+    content: binaryContent(...FILE_MIME_TYPES.image, ...FILE_MIME_TYPES.audio),
+  })
+  @ApiResponse({
+    status: 206,
+    content: binaryContent(...FILE_MIME_TYPES.image, ...FILE_MIME_TYPES.audio),
+    description: "Часть файла",
+  })
+  @ApiResponse({ status: 304, description: "Файл не изменился" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
+    "Диапазон за пределами файла",
+  )
   @UseGuards(SessionGuard, BoardAccessGuard)
   async read(
     @CurrentBoard() access: BoardAccess,

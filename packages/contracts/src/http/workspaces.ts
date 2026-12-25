@@ -17,6 +17,16 @@ export const EditWorkspaceSchema = z.object({
 
 export type EditWorkspace = z.infer<typeof EditWorkspaceSchema>;
 
+export const WorkspaceMutationResponseSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  personal_user_id: z.int().nullable(),
+  logo_asset_id: z.uuid().nullable(),
+  created_by: z.int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+
 export const WorkspaceMemberSchema = z.object({
   userId: z.number().int(),
   username: z.string().nullable(),
