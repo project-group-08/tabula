@@ -18,6 +18,7 @@ import { AppModule } from "../src/app.module.js";
 import { AuthEmailQueue } from "../src/modules/auth/auth-email.queue.js";
 import { SessionLinks } from "../src/modules/auth/session-links.js";
 import { SessionService } from "../src/modules/auth/session.service.js";
+import { BoardsService } from "../src/modules/boards/boards.service.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 import { appOrigin } from "./board-app.js";
 import {
@@ -203,6 +204,12 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         for (const suffix of ["", "/comments", "/versions"])
           expect((await req(g, b + suffix)).status).toBe(200);
         expect((await req(g, b + "/files", "POST")).status).toBe(403);
+        // Ссылка не даёт членства в пространстве исходной доски.
+        const copyId = randomUUID();
+        expect((await req(g, b + "/copy", "POST", { id: copyId })).status).toBe(
+          404,
+        );
+        expect(await db.board.findUnique({ where: { id: copyId } })).toBeNull();
         expect(
           (
             await req(g, b + "/comments", "POST", {
@@ -231,12 +238,30 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
           }),
           "a.png",
         );
+        const boards = api.get(BoardsService);
+        const getAccess = boards.getAccess.bind(boards);
+        const locks: unknown[][] = [];
+        const access = vi
+          .spyOn(boards, "getAccess")
+          .mockImplementation(async (...args) => {
+            const result = await getAccess(...args);
+            // Второе соединение имитирует отзыв сразу после проверки прав.
+            locks.push(
+              await second.get(PrismaService).$queryRaw<unknown[]>`
+            SELECT id FROM boards WHERE id=${board.id}::uuid FOR UPDATE SKIP LOCKED`,
+              await second.get(PrismaService).$queryRaw<unknown[]>`
+            SELECT id FROM sessions WHERE id=${BigInt(result.sessionId!)} FOR UPDATE SKIP LOCKED`,
+            );
+            return result;
+          });
         const uploaded = await fetch(`${url}/api${b}/files`, {
           method: "POST",
           headers: { origin: appOrigin, cookie: cookie(g) },
           body: form,
         });
+        access.mockRestore();
         expect(uploaded.status).toBe(201);
+        expect(locks.map((rows) => rows.length)).toEqual([1, 1, 0, 0]);
         const file = (await uploaded.json()) as { id: string };
         expect((await req(g, `${b}/files/${file.id}`)).status).toBe(200);
         expect((await open(v, token)).status).toBe(200);

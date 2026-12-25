@@ -20,7 +20,6 @@ import {
 
 import { type Asset, Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
-import { SessionService } from "../auth/session.service.js";
 import { type BoardAccess, BoardsService } from "../boards/boards.service.js";
 import { AssetsService } from "./assets.service.js";
 import { parseByteRange } from "./byte-range.js";
@@ -44,7 +43,6 @@ export class FilesService {
     @Inject(FileStorage) private readonly storage: FileStorage,
     @Inject(AssetsService) private readonly assets: AssetsService,
     @Inject(BoardsService) private readonly boards: BoardsService,
-    @Inject(SessionService) private readonly sessions: SessionService,
   ) {}
 
   async upload(
@@ -68,19 +66,34 @@ export class FilesService {
         file,
       );
 
-      const record = await this.boards
-        .getAccess(user, board.id, sessionId)
-        .then(async ({ role }) => {
+      const record = await this.prisma
+        .$transaction(async (tx) => {
+          if (!sessionId) throw new UnauthorizedException();
+          // Изменение ссылки берёт FOR UPDATE на доске. До публикации также
+          // удерживаем роли и сессию, чтобы отзыв не прошёл между чтением и записью.
+          await tx.$queryRaw`SELECT id FROM boards WHERE id=${board.id}::uuid FOR SHARE`;
+          await tx.$queryRaw`SELECT user_id FROM workspace_members
+            WHERE workspace_id=${board.workspace_id}::uuid AND user_id=${user.id} FOR SHARE`;
+          await tx.$queryRaw`SELECT user_id FROM board_members
+            WHERE board_id=${board.id}::uuid AND user_id=${user.id} FOR SHARE`;
+          const [session] = await tx.$queryRaw<
+            { id: bigint }[]
+          >`SELECT id FROM sessions
+            WHERE id=${BigInt(sessionId)} AND user_id=${user.id} AND revoked_at IS NULL
+            AND refresh_expires_at > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
+          if (!session) throw new UnauthorizedException();
+          const { role, board: current } = await this.boards.getAccess(
+            user,
+            board.id,
+            sessionId,
+            tx,
+          );
+          if (current.workspace_id !== board.workspace_id)
+            throw new NotFoundException("Доска не найдена");
           if (!canEditBoard(role)) {
             throw new ForbiddenException("Недостаточно прав на доске");
           }
-          // После выхода Redis ещё может хранить ссылку отозванной сессии.
-          if (
-            !sessionId ||
-            !(await this.sessions.activeUntil(BigInt(sessionId)))
-          )
-            throw new UnauthorizedException();
-          return this.prisma.asset.update({
+          return tx.asset.update({
             where: {
               id,
               board_id: board.id,

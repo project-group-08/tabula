@@ -80,13 +80,14 @@ export class BoardsService {
     user: UserSummary,
     boardId: string,
     sessionId?: string,
+    tx: Prisma.TransactionClient = this.prisma,
   ): Promise<BoardAccess> {
-    const board = await this.prisma.board.findFirst({
+    const board = await tx.board.findFirst({
       where: { id: boardId, deleted_at: null },
       select: boardSelect,
     });
     const access = board
-      ? await this.policy.resolve(user.id, board, sessionId)
+      ? await this.policy.resolve(user.id, board, sessionId, tx)
       : null;
 
     // Без доступа отвечаем так же, как на несуществующую доску: id чужих досок не раскрываем.

@@ -16,6 +16,7 @@ export abstract class BoardAccessPolicy {
     userId: number,
     board: BoardAccessSubject,
     sessionId?: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<{ role: BoardRole | null; permanentRole: BoardRole | null }>;
   abstract getRole(
     userId: number,
@@ -48,13 +49,18 @@ export class WorkspaceBoardAccessPolicy extends BoardAccessPolicy {
     super();
   }
 
-  async resolve(userId: number, board: BoardAccessSubject, sessionId?: string) {
-    const permanentRole = await this.getRole(userId, board);
+  async resolve(
+    userId: number,
+    board: BoardAccessSubject,
+    sessionId?: string,
+    tx: Prisma.TransactionClient = this.prisma,
+  ) {
+    const permanentRole = await this.getRole(userId, board, tx);
     if (!sessionId || permanentRole === "owner" || permanentRole === "editor")
       return { role: permanentRole, permanentRole };
     const id = await this.links.get(sessionId, board.id);
     const link = id
-      ? await this.prisma.shareLink.findUnique({
+      ? await tx.shareLink.findUnique({
           where: { id, board_id: board.id },
           select: { role: true },
         })
