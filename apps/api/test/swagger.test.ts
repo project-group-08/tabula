@@ -76,6 +76,7 @@ it.each(["development", "production"])(
   "публикует Swagger UI и OpenAPI в режиме %s",
   async (env) => {
     vi.stubEnv("NODE_ENV", env);
+    vi.stubEnv("REDIS_URL", "");
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PrismaService)
       .useValue({})
