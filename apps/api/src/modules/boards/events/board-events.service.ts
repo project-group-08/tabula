@@ -94,10 +94,16 @@ export class BoardEventsService {
     }
   }
 
-  pauseDelivery(boardId: string) {
-    this.namespace
-      ?.in(boardEventsChannel(boardId))
-      .socketsJoin(boardEventsPendingRoom(boardId));
+  markConnections(boardId: string, snapshot: string) {
+    this.namespace?.in(boardEventsChannel(boardId)).socketsJoin(snapshot);
+  }
+
+  clearMark(snapshot: string) {
+    this.namespace?.in(snapshot).socketsLeave(snapshot);
+  }
+
+  pauseDelivery(boardId: string, snapshot: string) {
+    this.namespace?.in(snapshot).socketsJoin(boardEventsPendingRoom(boardId));
   }
 
   notifyBoardDeleted(boardId: string) {

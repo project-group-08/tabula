@@ -319,9 +319,18 @@ export class BoardRoomsService {
     }
   }
 
-  disconnectUnverified(boardId: string) {
-    // При сбое fetchSockets нельзя полагаться на повторное получение списка.
-    this.server?.in(boardChannel(boardId)).disconnectSockets(false);
+  markConnections(boardId: string, snapshot: string) {
+    this.server?.in(boardChannel(boardId)).socketsJoin(snapshot);
+  }
+
+  clearMark(snapshot: string) {
+    this.server?.in(snapshot).socketsLeave(snapshot);
+  }
+
+  disconnectUnverified(snapshot: string) {
+    const sockets = this.server?.in(snapshot);
+    sockets?.emit("apeiro:error", "Не удалось проверить доступ к доске");
+    sockets?.disconnectSockets(false);
   }
 
   disconnectAll(boardId: string, reason: string) {

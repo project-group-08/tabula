@@ -156,7 +156,10 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
     if (!current()) return;
     if (role !== subscription.role)
       socket.emit("access:changed", { boardId, role });
-    if (paused) await socket.leave(waiting);
+    if (paused) {
+      await socket.leave(waiting);
+      socket.emit("board:resumed", { boardId });
+    }
   }
 
   private async subscribe(
@@ -215,6 +218,9 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
       }
       const joined = socket.rooms.has(channel);
       await socket.join(joined ? channel : [channel, pendingRoom]);
+      const previousChecks = [...socket.rooms].filter((room) =>
+        room.startsWith(`${channel}:check:`),
+      );
       const { role } = await this.boards
         .getSocketAccess(socket.data, boardId)
         .catch(async (error: unknown) => {
@@ -231,6 +237,8 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
         return { ok: false, error: "Подписку отменили" };
       }
       await socket.leave(pendingRoom);
+      // Повторная подписка на том же сокете уже прошла новую проверку.
+      for (const room of previousChecks) await socket.leave(room);
       return { ok: true, role };
     } catch (error) {
       if (!(error instanceof HttpException)) {

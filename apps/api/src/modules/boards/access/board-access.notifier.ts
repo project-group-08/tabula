@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   Inject,
   Injectable,
@@ -25,11 +27,32 @@ export class BoardAccessNotifier {
   async refresh(target: "board" | "workspace", id: string, userId?: number) {
     const resourceId = id.toLowerCase();
     const boardLink = target === "board" && userId === undefined;
+    if (!boardLink) return this.refreshChannels(target, resourceId, userId);
+
+    // У каждого пересчёта свой набор подключений. При сбое fetchSockets
+    // резервные команды не должны затронуть вошедших во время повтора.
+    const snapshot = `board:${resourceId}:check:${randomUUID()}`;
+    try {
+      this.events.markConnections(resourceId, snapshot);
+      this.rooms.markConnections(resourceId, snapshot);
+      await this.refreshChannels(target, resourceId, userId, snapshot);
+    } finally {
+      this.events.clearMark(snapshot);
+      this.rooms.clearMark(snapshot);
+    }
+  }
+
+  private async refreshChannels(
+    target: "board" | "workspace",
+    resourceId: string,
+    userId?: number,
+    snapshot?: string,
+  ) {
     let checkEvents = true;
     let checkDocument = true;
     // После изменения ссылки повторяем только неудачные проверки с актуальными
     // правами, чтобы сбой /events не отключал работающий сокет документа.
-    for (let attempt = 0; attempt < (boardLink ? 2 : 1); attempt++) {
+    for (let attempt = 0; attempt < (snapshot ? 2 : 1); attempt++) {
       try {
         const { ids, resolve } = await this.resolver(target, resourceId);
         const [eventsResult, documentResult]: [
@@ -47,12 +70,12 @@ export class BoardAccessNotifier {
         checkDocument = documentResult.status === "rejected";
         if (!checkEvents && !checkDocument) return;
       } catch (error) {
-        if (!boardLink) throw error;
+        if (!snapshot) throw error;
       }
     }
-    if (boardLink) {
-      if (checkEvents) this.events.pauseDelivery(resourceId);
-      if (checkDocument) this.rooms.disconnectUnverified(resourceId);
+    if (snapshot) {
+      if (checkEvents) this.events.pauseDelivery(resourceId, snapshot);
+      if (checkDocument) this.rooms.disconnectUnverified(snapshot);
     }
     throw new ServiceUnavailableException("Не удалось обновить подключения");
   }

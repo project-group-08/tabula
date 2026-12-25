@@ -199,7 +199,9 @@ it("при сбое БД приостанавливает события и во
   events.emit(boardId, "board:version-created", { boardId });
   await expect(blocked).resolves.toBe(true);
   expect(changed).not.toHaveBeenCalled();
+  const resumed = next(socket, "board:resumed");
   await vi.advanceTimersByTimeAsync(30_000);
+  await expect(resumed).resolves.toEqual({ boardId });
   const received = next(socket, "board:version-created");
   events.emit(boardId, "board:version-created", { boardId });
   await expect(received).resolves.toEqual({ boardId });
@@ -238,6 +240,8 @@ it("при повторном сбое пересчёта блокирует о�
   const { socket } = await subscribe(guestCookie);
   const document = await joinBoard(app.origin, guestCookie);
   database.members.delete(guestId);
+  const errors = vi.fn<(reason: string) => void>();
+  document.socket.on("apeiro:error", errors);
   const events = app.get(BoardEventsService);
   vi.spyOn(events, "refreshAccess").mockRejectedValue(new Error("Redis"));
   vi.spyOn(app.get(BoardRoomsService), "refreshAccess").mockRejectedValue(
@@ -250,9 +254,38 @@ it("при повторном сбое пересчёта блокирует о�
   events.emit(boardId, "board:version-created", { boardId });
   await expect(blocked).resolves.toBe(true);
   expect(document.socket.connected).toBe(false);
+  expect(errors).toHaveBeenCalledWith("Не удалось проверить доступ к доске");
   const revoked = next(socket, "access:changed");
   await vi.advanceTimersByTimeAsync(30_000);
   await expect(revoked).resolves.toEqual({ boardId, role: null });
+});
+
+it("запоздалый сбой не затрагивает новые подключения к той же доске", async () => {
+  app = await setupBoardApp(mockDatabase());
+  const events = app.get(BoardEventsService);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const checking = vi
+    .spyOn(events, "refreshAccess")
+    .mockImplementation(async () => {
+      await gate;
+      throw new Error("Redis");
+    });
+  vi.spyOn(app.get(BoardRoomsService), "refreshAccess").mockRejectedValue(
+    new Error("Redis"),
+  );
+  const refresh = app.get(BoardAccessNotifier).refresh("board", boardId);
+  await vi.waitFor(() => expect(checking).toHaveBeenCalled());
+  const { socket } = await subscribe();
+  const document = await joinBoard(app.origin);
+  release();
+  await expect(refresh).rejects.toThrow("Не удалось обновить подключения");
+  const received = next(socket, "board:version-created");
+  events.emit(boardId, "board:version-created", { boardId });
+  await expect(received).resolves.toEqual({ boardId });
+  expect(document.socket.connected).toBe(true);
 });
 
 it("сбой проверки подписок не отключает проверенный сокет документа", async () => {

@@ -10,6 +10,7 @@ import * as Y from "yjs";
 
 import { BoardAccessNotifier } from "../src/modules/boards/access/board-access.notifier.js";
 import { BoardRoom } from "../src/modules/boards/sync/board-room.js";
+import { BoardRoomsService } from "../src/modules/boards/sync/board-rooms.service.js";
 import {
   InMemoryBoardDocumentStore,
   boardId,
@@ -114,6 +115,22 @@ describe.skipIf(!redisAvailable)("несколько инстансов API", ()
         },
       },
     });
+  });
+
+  it("при сбое пересчёта сообщает причину до отключения на другом инстансе", async () => {
+    const { first, second } = await startTwo();
+    const { socket } = await joinBoard(second.origin, guestCookie);
+    const reason = vi.fn<(message: string) => void>();
+    socket.on("apeiro:error", reason);
+    const closed = next(socket, "disconnect");
+    vi.spyOn(first.get(BoardRoomsService), "refreshAccess").mockRejectedValue(
+      new Error("Redis"),
+    );
+    await expect(
+      first.get(BoardAccessNotifier).refresh("board", boardId),
+    ).rejects.toThrow("Не удалось обновить подключения");
+    await expect(closed).resolves.toBe("io server disconnect");
+    expect(reason).toHaveBeenCalledWith("Не удалось проверить доступ к доске");
   });
 
   it("отключает участника на другом инстансе при отзыве доступа", async () => {
