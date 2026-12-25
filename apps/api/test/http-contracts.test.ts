@@ -1,6 +1,6 @@
 import {
-  CreateBoardResponseSchema,
-  WorkspaceBoardsResponseSchema,
+  BoardSchema,
+  BoardListPageSchema,
 } from "@tabula/contracts/http/boards";
 import { HttpErrorResponseSchema } from "@tabula/contracts/http/errors";
 import { WorkspaceMutationResponseSchema } from "@tabula/contracts/http/workspaces";
@@ -13,17 +13,23 @@ const workspace = {
   id: workspaceId,
   name: "Проекты",
   created_by: 1,
+  personal_user_id: null,
+  logo_asset_id: null,
   created_at: timestamp,
   updated_at: timestamp,
 };
 const createdBoard = {
-  ...workspace,
   id: boardId,
-  workspace_id: workspaceId,
-  name: "План",
-  deleted_at: null,
+  workspaceId,
+  title: "План",
+  role: "owner",
+  updatedAt: timestamp,
 };
-const listedBoard = { id: boardId, title: "План", updatedAt: timestamp };
+const listedBoard = {
+  ...createdBoard,
+  createdAt: timestamp,
+  createdBy: { id: 1, name: "Иван" },
+};
 
 it.each([
   {
@@ -34,15 +40,15 @@ it.each([
   },
   {
     name: "созданная доска",
-    schema: CreateBoardResponseSchema,
+    schema: BoardSchema,
     valid: createdBoard,
-    invalid: { ...createdBoard, workspace_id: "invalid" },
+    invalid: { ...createdBoard, workspaceId: "invalid" },
   },
   {
     name: "список активных досок",
-    schema: WorkspaceBoardsResponseSchema,
-    valid: { boards: [listedBoard] },
-    invalid: { boards: [{ ...listedBoard, title: 1 }] },
+    schema: BoardListPageSchema,
+    valid: { items: [listedBoard], nextCursor: null },
+    invalid: { items: [{ ...listedBoard, title: 1 }], nextCursor: null },
   },
   {
     name: "ошибка без поля error",

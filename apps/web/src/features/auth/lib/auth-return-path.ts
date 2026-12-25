@@ -1,4 +1,4 @@
-import { defaultProtectedPath, isProtectedPathname } from "@/shared/routes";
+import { isProtectedPathname, routes } from "@/shared/routes";
 
 const storageKey = "tabula:auth-return-path";
 const lifetime = 30 * 60 * 1000;
@@ -22,7 +22,7 @@ export function consumeAuthReturnPath(): string {
   try {
     const raw = window.localStorage.getItem(storageKey);
     window.localStorage.removeItem(storageKey);
-    if (!raw) return defaultProtectedPath;
+    if (!raw) return routes.workspaces;
 
     const saved: unknown = JSON.parse(raw);
     if (
@@ -34,11 +34,11 @@ export function consumeAuthReturnPath(): string {
       typeof saved.savedAt !== "number" ||
       !Number.isFinite(saved.savedAt)
     )
-      return defaultProtectedPath;
+      return routes.workspaces;
 
     const age = Date.now() - saved.savedAt;
-    return age >= 0 && age < lifetime ? saved.pathname : defaultProtectedPath;
+    return age >= 0 && age < lifetime ? saved.pathname : routes.workspaces;
   } catch {
-    return defaultProtectedPath;
+    return routes.workspaces;
   }
 }

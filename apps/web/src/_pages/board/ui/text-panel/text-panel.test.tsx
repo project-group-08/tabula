@@ -71,6 +71,7 @@ const baseFormat = {
   font: null as string | null,
   fontSize: 14,
   autoSize: false,
+  canAutoSize: false,
   color: hexColor("#18181b"),
   align: "left" as string,
   list: null,
@@ -216,8 +217,12 @@ describe("TextPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("у обычного текста нет автоматического размера", async () => {
-    const { user } = setup({ autoSize: true, fontSize: 18 });
+  it("у текста, который растёт по содержимому, нет автоматического размера", async () => {
+    const { user } = setup({
+      autoSize: true,
+      canAutoSize: false,
+      fontSize: 18,
+    });
 
     const trigger = screen.getByRole("button", { name: "Размер шрифта" });
     expect(trigger).toHaveTextContent("18");
@@ -240,8 +245,21 @@ describe("TextPanel", () => {
     expect(engine.swatchRenders).toBe(renders);
   });
 
+  it("у текстового блока своей ширины размер можно сделать автоматическим", async () => {
+    // Раньше «Авто» прятали у любого текста; теперь решает движок (format.canAutoSize).
+    const { user } = setup({ autoSize: true, canAutoSize: true }, "text");
+
+    expect(
+      screen.getByRole("button", { name: "Размер шрифта" }),
+    ).toHaveTextContent("Авто");
+    await user.click(screen.getByRole("button", { name: "Размер шрифта" }));
+    expect(
+      await screen.findByRole("menuitemradio", { name: "Авто" }),
+    ).toBeInTheDocument();
+  });
+
   it("у стикера размер можно сделать автоматическим", async () => {
-    const { user, apply } = setup({}, "sticky");
+    const { user, apply } = setup({ canAutoSize: true }, "sticky");
 
     await user.click(screen.getByRole("button", { name: "Размер шрифта" }));
     await user.click(

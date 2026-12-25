@@ -99,7 +99,7 @@ describe("ToolButton", () => {
       expect(getComputedStyle(button).height).toBe("36px");
       expect(button).toHaveClass(
         "hover:not-disabled:bg-muted",
-        "disabled:opacity-40",
+        "disabled:opacity-50",
         "focus-visible:shadow-[var(--shadow-focus)]",
       );
       rerender(
@@ -112,7 +112,7 @@ describe("ToolButton", () => {
         "text-accent-foreground",
         "hover:not-disabled:bg-accent-solid",
         "focus-visible:bg-accent-solid",
-        "disabled:opacity-40",
+        "disabled:opacity-50",
       );
       expect(button).not.toHaveClass(
         "hover:not-disabled:bg-muted-hover",

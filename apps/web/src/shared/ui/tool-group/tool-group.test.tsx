@@ -28,7 +28,10 @@ describe("ToolGroup", () => {
       );
       await user.click(screen.getByRole("button", { name: "Инструменты" }));
       const menu = await screen.findByRole("menu");
-      expect(menu).toHaveClass("w-[192px]", "max-w-[var(--available-width)]");
+      expect(menu).toHaveClass(
+        "min-w-[min(180px,var(--available-width))]",
+        "max-w-[var(--available-width)]",
+      );
       expect(menu.style.width).toBe(expected ?? "");
     },
   );

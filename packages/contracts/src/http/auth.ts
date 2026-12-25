@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { UserIdSchema } from "../common/ids.js";
+
 export const RequestEmailLinkSchema = z.object({
   email: z.email().max(320),
 });
@@ -15,6 +17,9 @@ export const AuthSessionSchema = z.object({
   username: z.string().nullable(),
   needsProfile: z.boolean(),
   email: z.email(),
+  // Id нужен интерфейсу, чтобы отличать свои ветки комментариев. Поле добавлено позже,
+  // поэтому необязательное: старый ответ его не содержит.
+  userId: UserIdSchema.optional(),
 });
 
 export type AuthSession = z.infer<typeof AuthSessionSchema>;

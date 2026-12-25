@@ -31,6 +31,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm --filter @tabula/contracts build
+      - run: pnpm --filter @tabula/api exec prisma generate
       - run: pnpm lint
       - run: pnpm lint:fsd
       - run: pnpm check-types
@@ -56,6 +57,7 @@ jobs:
         run: |
           git archive "$GITHUB_SHA" | docker build \
             --build-arg NODE_VERSION="$(cat .nvmrc)" \
+            --build-arg APP_ENV=production \
             -f docker/Dockerfile.production \
             -t "board:$GITHUB_SHA" -
 
@@ -110,6 +112,7 @@ jobs:
         run: |
           git archive "$GITHUB_SHA" | docker build \
             --build-arg NODE_VERSION="$(cat .nvmrc)" \
+            --build-arg APP_ENV=development \
             -f docker/Dockerfile.production \
             -t "board-dev:$GITHUB_SHA" -
 

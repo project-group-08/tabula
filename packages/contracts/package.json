@@ -4,12 +4,18 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./common": "./dist/common/index.js",
     "./jobs/invitation-email": "./dist/jobs/invitation-email.js",
     "./jobs/auth-email": "./dist/jobs/auth-email.js",
+    "./http/profile": "./dist/http/profile.js",
     "./http/auth": "./dist/http/auth.js",
     "./http/errors": "./dist/http/errors.js",
     "./http/workspaces": "./dist/http/workspaces.js",
-    "./http/boards": "./dist/http/boards.js"
+    "./http/boards": "./dist/http/boards.js",
+    "./http/comments": "./dist/http/comments.js",
+    "./http/files": "./dist/http/files.js",
+    "./http/versions": "./dist/http/versions.js",
+    "./ws": "./dist/ws/index.js"
   },
   "scripts": {
     "build": "tsc"

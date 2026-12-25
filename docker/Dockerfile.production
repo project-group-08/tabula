@@ -6,6 +6,10 @@ RUN corepack enable
 
 COPY . .
 RUN pnpm install --frozen-lockfile
+
+ARG APP_ENV
+ENV APP_ENV=$APP_ENV
+
 RUN pnpm build
 
 RUN set -eu; \
@@ -18,4 +22,5 @@ RUN set -eu; \
     ln -s "/workspace/$entry/server.js" /workspace/web-server.js
 
 ENV NODE_ENV=production
+RUN mkdir -p /var/lib/tabula/files && chown node:node /var/lib/tabula/files
 USER node

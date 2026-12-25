@@ -36,11 +36,22 @@ function mockDatabase(username: string | null = null) {
         .fn<() => Promise<{ count: number }>>()
         .mockResolvedValue({ count: 1 }),
       update: vi
-        .fn<() => Promise<{ username: string; email: string }>>()
+        .fn<() => Promise<{ id: number; username: string; email: string }>>()
         .mockResolvedValue({
+          id: 1,
           username: "Никита",
           email: "user@example.test",
         }),
+    },
+    userProfile: {
+      upsert: vi
+        .fn<() => Promise<{ user_id: number }>>()
+        .mockResolvedValue({ user_id: 1 }),
+    },
+    workspace: {
+      upsert: vi
+        .fn<() => Promise<{ id: string }>>()
+        .mockResolvedValue({ id: "5d2a9c1e-7b3f-4e8a-9c6d-2f1e0a3b4c5d" }),
     },
     session: {
       create: vi.fn<() => Promise<object>>().mockResolvedValue({}),
@@ -70,6 +81,7 @@ function mockDatabase(username: string | null = null) {
 
 async function setup(database: ReturnType<typeof mockDatabase>) {
   vi.stubEnv("APP_URL", appOrigin);
+  vi.stubEnv("REDIS_URL", "");
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PrismaService)
     .useValue(database)
@@ -202,6 +214,7 @@ it("погашает ссылку и выдаёт сессию только од
     username: null,
     needsProfile: true,
     email: "user@example.test",
+    userId: expect.any(Number),
   });
   expect(database.session.create).toHaveBeenCalledTimes(1);
 
@@ -223,6 +236,23 @@ it("погашает ссылку и выдаёт сессию только од
       create: expect.objectContaining({ email_verified_at: expect.any(Date) }),
     }),
   );
+  expect(database.userProfile.upsert).toHaveBeenCalledExactlyOnceWith({
+    where: { user_id: 1 },
+    create: { user_id: 1 },
+    update: {},
+    select: { user_id: true },
+  });
+  expect(database.workspace.upsert).toHaveBeenCalledExactlyOnceWith({
+    where: { personal_user_id: 1 },
+    create: {
+      name: "Личное пространство",
+      created_by: 1,
+      personal_user_id: 1,
+      members: { create: { user_id: 1, role: "owner" } },
+    },
+    update: {},
+    select: { id: true },
+  });
   const cookies = success?.headers.getSetCookie() ?? [];
   expect(cookies).toHaveLength(2);
   for (const cookie of cookies) {
@@ -243,6 +273,7 @@ it("для существующего профиля не запрашивает
     username: "Никита",
     needsProfile: false,
     email: "user@example.test",
+    userId: expect.any(Number),
   });
 });
 
@@ -277,6 +308,7 @@ it("сохраняет имя только с действующим access", as
     username: "Никита",
     needsProfile: false,
     email: "user@example.test",
+    userId: expect.any(Number),
   });
   expect(database.user.update).toHaveBeenCalledTimes(1);
 });

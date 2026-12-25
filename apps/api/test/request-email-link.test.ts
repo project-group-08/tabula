@@ -1,10 +1,14 @@
 import "reflect-metadata";
 import { Test } from "@nestjs/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AppModule } from "../src/app.module.js";
 import { AuthEmailQueue } from "../src/modules/auth/auth-email.queue.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
+
+beforeEach(() => {
+  vi.stubEnv("REDIS_URL", "");
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();

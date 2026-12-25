@@ -20,6 +20,7 @@ import {
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiTags,
 } from "@nestjs/swagger";
 import { ThrottlerGuard } from "@nestjs/throttler";
 import {
@@ -58,6 +59,7 @@ const sessionCookieHeaders = {
 };
 
 @Controller("auth")
+@ApiTags("Авторизация")
 export class AuthController {
   constructor(
     @Inject(AuthService) private readonly auth: AuthService,

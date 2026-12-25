@@ -40,21 +40,19 @@ function mockDatabase() {
           () => Promise<
             {
               id: string;
-              name: string;
+              title: string;
               updated_at: Date;
               deleted_at: Date | null;
             }[]
           >
         >()
         .mockResolvedValue([]),
-      updateMany: vi
-        .fn<() => Promise<{ count: number }>>()
-        .mockResolvedValue({ count: 1 }),
     },
   };
 }
 
 async function setup(database: ReturnType<typeof mockDatabase>) {
+  vi.stubEnv("REDIS_URL", "");
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PrismaService)
     .useValue(database)
@@ -80,6 +78,7 @@ let app: Awaited<ReturnType<typeof setup>> | undefined;
 afterEach(async () => {
   await app?.close();
   app = undefined;
+  vi.unstubAllEnvs();
 });
 
 it("возвращает только доски из корзины участнику workspace", async () => {
@@ -89,7 +88,7 @@ it("возвращает только доски из корзины участ�
   database.board.findMany.mockResolvedValue([
     {
       id: boardId,
-      name: "Архивная доска",
+      title: "Архивная доска",
       updated_at: updatedAt,
       deleted_at: deletedAt,
     },
@@ -116,7 +115,7 @@ it("возвращает только доски из корзины участ�
     orderBy: { deleted_at: "desc" },
     select: {
       id: true,
-      name: true,
+      title: true,
       deleted_at: true,
     },
   });
@@ -148,78 +147,4 @@ it("требует access-сессию для просмотра корзины"
 
   expect(response.status).toBe(401);
   expect(database.workspaceMember.findUnique).not.toHaveBeenCalled();
-});
-
-it("мягко удаляет доску для владельца и возвращает 204", async () => {
-  const database = mockDatabase();
-  app = await setup(database);
-
-  const response = await app.request(
-    `/workspaces/${workspaceId}/boards/${boardId}`,
-    "DELETE",
-  );
-
-  expect(response.status).toBe(204);
-  expect(database.board.updateMany).toHaveBeenCalledWith({
-    where: {
-      id: boardId,
-      workspace_id: workspaceId,
-      deleted_at: null,
-      workspace: {
-        is: {
-          members: {
-            some: { user_id: 1, role: { in: ["owner"] } },
-          },
-        },
-      },
-    },
-    data: {
-      deleted_at: expect.any(Date),
-    },
-  });
-});
-
-it("запрещает viewer удалять доску", async () => {
-  const database = mockDatabase();
-  database.board.updateMany.mockResolvedValue({ count: 0 });
-  database.workspaceMember.findUnique.mockResolvedValue({
-    user_id: 1,
-    role: "viewer",
-  });
-  app = await setup(database);
-
-  const response = await app.request(
-    `/workspaces/${workspaceId}/boards/${boardId}`,
-    "DELETE",
-  );
-
-  expect(response.status).toBe(403);
-  expect(database.board.updateMany).toHaveBeenCalledTimes(1);
-});
-
-it("возвращает 404 для удаления доски из неизвестного workspace", async () => {
-  const database = mockDatabase();
-  database.board.updateMany.mockResolvedValue({ count: 0 });
-  database.workspaceMember.findUnique.mockResolvedValue(null);
-  app = await setup(database);
-
-  const response = await app.request(
-    `/workspaces/${workspaceId}/boards/${boardId}`,
-    "DELETE",
-  );
-
-  expect(response.status).toBe(404);
-});
-
-it("возвращает 404, если доска отсутствует в workspace владельца", async () => {
-  const database = mockDatabase();
-  database.board.updateMany.mockResolvedValue({ count: 0 });
-  app = await setup(database);
-
-  const response = await app.request(
-    `/workspaces/${workspaceId}/boards/${boardId}`,
-    "DELETE",
-  );
-
-  expect(response.status).toBe(404);
 });

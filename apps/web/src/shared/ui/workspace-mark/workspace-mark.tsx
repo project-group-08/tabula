@@ -20,7 +20,7 @@ export function WorkspaceMark({
       key={src}
       render={<figure />}
       aria-label={name}
-      className={`bg-inverse text-inverse-foreground inline-flex shrink-0 items-center justify-center overflow-hidden align-middle ${
+      className={`bg-inverse text-inverse-foreground inline-flex shrink-0 items-center justify-center overflow-hidden align-middle select-none ${
         size === "large"
           ? "size-[64px] rounded-[var(--radius-md)] [letter-spacing:var(--tracking-title)] [font:var(--type-title)]"
           : "size-[32px] rounded-[var(--radius-sm)] [font:var(--type-label)]"

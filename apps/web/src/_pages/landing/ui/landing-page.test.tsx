@@ -15,6 +15,34 @@ import {
 
 import { LandingPage } from "./landing-page";
 
+it.each(["light", "dark"] as const)(
+  "рендерит оба варианта изображения при теме %s",
+  (theme) => {
+    document.documentElement.setAttribute("data-theme", theme);
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <LandingPage />
+      </QueryClientProvider>,
+    );
+
+    const images = screen.getAllByRole("img", {
+      name: "Пример доски Tabula",
+    });
+
+    expect(images).toHaveLength(2);
+    expect(images[0]?.getAttribute("src")).toContain(
+      "url=%2Fimages%2Fpreview.png",
+    );
+    expect(images[0]).toHaveClass("dark:hidden");
+
+    expect(images[1]?.getAttribute("src")).toContain(
+      "url=%2Fimages%2Fpreview-dark.png",
+    );
+    expect(images[1]).toHaveClass("hidden", "dark:block");
+  },
+);
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useSearchParams: () => new URLSearchParams(window.location.search),

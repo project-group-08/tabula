@@ -7,30 +7,51 @@ datasource db {
   provider = "postgresql"
 }
 
-
 model User {
-  id Int @id @default(autoincrement())
-  email String @unique @db.VarChar(320)
-  username String? @db.VarChar(100)
+  id                Int       @id @default(autoincrement())
+  email             String    @unique @db.VarChar(320)
+  username          String?   @db.VarChar(100)
   email_verified_at DateTime? @db.Timestamp(6)
-  created_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
-  updated_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  created_at        DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  updated_at        DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
-  sessions Session[]
+  profile                  UserProfile?
+  sessions                 Session[]
+  personal_workspace       Workspace?           @relation("PersonalWorkspace")
+  created_workspaces       Workspace[]          @relation("WorkspaceCreator")
+  workspace_memberships    WorkspaceMember[]
+  board_memberships        BoardMember[]
+  created_boards           Board[]              @relation("BoardCreator")
+  deleted_boards           Board[]              @relation("BoardDeleter")
+  authored_versions        BoardVersion[]
+  version_edits            BoardVersionEditor[]
+  created_comment_threads  CommentThread[]      @relation("CommentThreadCreator")
+  resolved_comment_threads CommentThread[]      @relation("CommentThreadResolver")
+  comment_messages         CommentMessage[]
+  uploaded_assets          Asset[]
 
   @@map("users")
-  created_workspaces    Workspace[]       @relation("WorkspaceCreator")
-  workspace_memberships WorkspaceMember[]
-  created_boards     Board[]     @relation("BoardCreator")
+}
+
+model UserProfile {
+  user_id          Int     @id
+  avatar_key       String? @db.VarChar
+  tg_chat_id       BigInt? @unique
+  tg_status        Boolean @default(false)
+  tg_notifications Boolean @default(false)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("user_profile")
 }
 
 model EmailVerificationToken {
-  id BigInt @id @default(autoincrement())
-  email String @db.VarChar(320)
-  token_hash Bytes @unique @db.ByteA
-  created_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
-  expires_at DateTime @db.Timestamp(6)
-  used_at DateTime? @db.Timestamp(6)
+  id         BigInt    @id @default(autoincrement())
+  email      String    @db.VarChar(320)
+  token_hash Bytes     @unique @db.ByteA
+  created_at DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  expires_at DateTime  @db.Timestamp(6)
+  used_at    DateTime? @db.Timestamp(6)
   revoked_at DateTime? @db.Timestamp(6)
 
   @@index([expires_at])
@@ -38,16 +59,17 @@ model EmailVerificationToken {
 }
 
 model Session {
-  id                    BigInt     @id @default(autoincrement())
-  user_id               Int
-  user                  User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  access_token_hash     Bytes      @unique @db.ByteA
-  refresh_token_hash    Bytes      @unique @db.ByteA
-  refresh_family_hash   Bytes      @unique @db.ByteA
-  access_expires_at     DateTime   @db.Timestamp(6)
-  refresh_expires_at    DateTime   @db.Timestamp(6)
-  created_at            DateTime   @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
-  revoked_at            DateTime?  @db.Timestamp(6)
+  id                  BigInt    @id @default(autoincrement())
+  user_id             Int
+  access_token_hash   Bytes     @unique @db.ByteA
+  refresh_token_hash  Bytes     @unique @db.ByteA
+  refresh_family_hash Bytes     @unique @db.ByteA
+  access_expires_at   DateTime  @db.Timestamp(6)
+  refresh_expires_at  DateTime  @db.Timestamp(6)
+  created_at          DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  revoked_at          DateTime? @db.Timestamp(6)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id])
   @@index([refresh_expires_at])
@@ -62,16 +84,52 @@ enum RoleCode {
   @@map("role_code")
 }
 
-model Workspace {
-  id         String    @id @default(uuid()) @db.Uuid
-  name       String    @db.VarChar(255)
-  created_by Int
-  created_at DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
-  updated_at DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+model Role {
+  code        RoleCode @id
+  name        String   @db.VarChar(100)
+  description String?
 
-  creator User              @relation("WorkspaceCreator", fields: [created_by], references: [id])
-  members WorkspaceMember[]
-  boards   Board[]
+  permissions       RolePermission[]
+  workspace_members WorkspaceMember[]
+  board_members     BoardMember[]
+
+  @@map("roles")
+}
+
+model Permission {
+  code        String @id @db.VarChar(100)
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  role_code       RoleCode
+  permission_code String   @db.VarChar(100)
+
+  role       Role       @relation(fields: [role_code], references: [code])
+  permission Permission @relation(fields: [permission_code], references: [code])
+
+  @@id([role_code, permission_code])
+  @@map("role_permissions")
+}
+
+model Workspace {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String   @db.VarChar(255)
+  personal_user_id Int?     @unique
+  logo_asset_id    String?  @unique @db.Uuid
+  created_by       Int
+  created_at       DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  updated_at       DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+
+  personal_user User?             @relation("PersonalWorkspace", fields: [personal_user_id], references: [id], onDelete: Cascade)
+  logo          Asset?            @relation("WorkspaceLogo", fields: [logo_asset_id], references: [id], onDelete: SetNull)
+  creator       User              @relation("WorkspaceCreator", fields: [created_by], references: [id])
+  members       WorkspaceMember[]
+  boards        Board[]
 
   @@map("workspaces")
 }
@@ -80,11 +138,11 @@ model WorkspaceMember {
   workspace_id String   @db.Uuid
   user_id      Int
   role         RoleCode
-  assigned_role Role @relation(fields: [role], references: [code])
   joined_at    DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
-  workspace Workspace @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  workspace     Workspace @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  assigned_role Role      @relation(fields: [role], references: [code])
 
   @@id([workspace_id, user_id])
   @@map("workspace_members")
@@ -93,43 +151,148 @@ model WorkspaceMember {
 model Board {
   id           String    @id @default(uuid()) @db.Uuid
   workspace_id String    @db.Uuid
-  name         String    @db.VarChar(255)
+  title        String    @db.VarChar(255)
+  snapshot     Bytes?    @db.ByteA
   created_by   Int
   created_at   DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
-  updated_at   DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  updated_at   DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @updatedAt @db.Timestamp(6)
+  deleted_by   Int?
   deleted_at   DateTime? @db.Timestamp(6)
 
-  creator   User      @relation("BoardCreator", fields: [created_by], references: [id])
-  workspace Workspace @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  workspace       Workspace       @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  creator         User            @relation("BoardCreator", fields: [created_by], references: [id])
+  deleter         User?           @relation("BoardDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  members         BoardMember[]
+  updates         BoardUpdate[]
+  versions        BoardVersion[]
+  comment_threads CommentThread[]
+  assets          Asset[]
 
-  @@index([workspace_id])
+  @@index([workspace_id, deleted_at])
   @@map("boards")
 }
 
-model Role {
-  code RoleCode @id
-  name String @db.VarChar(100)
-  description String?
-  permissions RolePermission[]
-  workspace_members WorkspaceMember[]
+model BoardMember {
+  board_id  String   @db.Uuid
+  user_id   Int
+  role      RoleCode
+  joined_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
-  @@map("roles")
+  board         Board @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  user          User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  assigned_role Role  @relation(fields: [role], references: [code])
+
+  @@id([board_id, user_id])
+  @@index([user_id])
+  @@map("board_members")
 }
 
-model Permission {
-  code String @id @db.VarChar(100)
-  description String
-  roles RolePermission[]
+model BoardUpdate {
+  id         BigInt   @id @default(autoincrement())
+  board_id   String   @db.Uuid
+  data       Bytes    @db.ByteA
+  created_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
-  @@map("permissions")
+  board Board @relation(fields: [board_id], references: [id], onDelete: Cascade)
+
+  @@index([board_id, id])
+  @@map("board_updates")
 }
 
-model RolePermission {
-  role_code RoleCode
-  permission_code String @db.VarChar(100)
-  role Role @relation(fields: [role_code], references: [code])
-  permission Permission @relation(fields: [permission_code], references: [code])
+model BoardVersion {
+  id         String   @id @default(uuid()) @db.Uuid
+  board_id   String   @db.Uuid
+  snapshot   Bytes    @db.ByteA
+  author_id  Int?
+  created_at DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
 
-  @@id([role_code, permission_code])
-  @@map("role_permissions")
+  board   Board                @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  author  User?                @relation(fields: [author_id], references: [id], onDelete: SetNull)
+  editors BoardVersionEditor[]
+
+  @@index([board_id, created_at(sort: Desc), id(sort: Desc)])
+  @@map("board_versions")
+}
+
+model BoardVersionEditor {
+  version_id String @db.Uuid
+  user_id    Int
+  edits      Int
+
+  version BoardVersion @relation(fields: [version_id], references: [id], onDelete: Cascade)
+  user    User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([version_id, user_id])
+  @@map("board_version_editors")
+}
+
+model CommentThread {
+  id          String    @id @db.Uuid
+  board_id    String    @db.Uuid
+  element_id  String?   @db.VarChar(100)
+  dx          Float
+  dy          Float
+  x           Float
+  y           Float
+  created_by  Int
+  created_at  DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  resolved_by Int?
+  resolved_at DateTime? @db.Timestamp(6)
+
+  board    Board            @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  creator  User             @relation("CommentThreadCreator", fields: [created_by], references: [id])
+  resolver User?            @relation("CommentThreadResolver", fields: [resolved_by], references: [id], onDelete: SetNull)
+  messages CommentMessage[]
+
+  @@index([board_id, created_at])
+  @@map("comment_threads")
+}
+
+model CommentMessage {
+  id          String    @id @db.Uuid
+  thread_id   String    @db.Uuid
+  reply_to_id String?   @db.Uuid
+  author_id   Int
+  text        String    @db.VarChar(5000)
+  created_at  DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  edited_at   DateTime? @db.Timestamp(6)
+
+  thread   CommentThread    @relation(fields: [thread_id], references: [id], onDelete: Cascade)
+  reply_to CommentMessage?  @relation("CommentMessageReply", fields: [reply_to_id], references: [id], onDelete: SetNull)
+  replies  CommentMessage[] @relation("CommentMessageReply")
+  author   User             @relation(fields: [author_id], references: [id])
+
+  @@index([thread_id, created_at])
+  @@map("comment_messages")
+}
+
+enum AssetStatus {
+  pending
+  ready
+  failed
+  deleting
+  deleted
+
+  @@map("asset_status")
+}
+
+model Asset {
+  id            String      @id @db.Uuid
+  board_id      String?     @db.Uuid
+  path          String      @unique @db.VarChar(512)
+  original_name String      @db.VarChar(255)
+  mime          String      @db.VarChar(100)
+  size_bytes    BigInt
+  status        AssetStatus @default(pending)
+  uploaded_by   Int
+  created_at    DateTime    @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  deleted_at    DateTime?   @db.Timestamp(6)
+
+  board          Board?     @relation(fields: [board_id], references: [id], onDelete: Restrict)
+  uploader       User       @relation(fields: [uploaded_by], references: [id])
+  workspace_logo Workspace? @relation("WorkspaceLogo")
+
+  @@index([board_id])
+  @@index([status, created_at])
+  @@map("assets")
 }

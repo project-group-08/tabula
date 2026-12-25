@@ -17,12 +17,16 @@ import { SessionService } from "./session.service.js";
 
 const EMAIL_LINK_TTL = 15 * 60_000;
 const EMAIL_LINK_COOLDOWN = 60_000;
+const PERSONAL_WORKSPACE_NAME = "Личное пространство";
 
-function profile(user: Pick<SessionUser, "username" | "email">): AuthSession {
+function profile(
+  user: Pick<SessionUser, "id" | "username" | "email">,
+): AuthSession {
   return {
     email: user.email,
     username: user.username,
     needsProfile: user.username === null,
+    userId: user.id,
   };
 }
 
@@ -118,6 +122,23 @@ export class AuthService {
         where: { id: user.id, email_verified_at: null },
         data: { email_verified_at: now, updated_at: now },
       });
+      await tx.userProfile.upsert({
+        where: { user_id: user.id },
+        create: { user_id: user.id },
+        update: {},
+        select: { user_id: true },
+      });
+      await tx.workspace.upsert({
+        where: { personal_user_id: user.id },
+        create: {
+          name: PERSONAL_WORKSPACE_NAME,
+          created_by: user.id,
+          personal_user_id: user.id,
+          members: { create: { user_id: user.id, role: "owner" } },
+        },
+        update: {},
+        select: { id: true },
+      });
 
       const credentials = await this.sessions.create(tx, user.id, now);
       return { profile: profile(user), credentials };
@@ -135,7 +156,7 @@ export class AuthService {
     const updated = await this.prisma.user.update({
       where: { id: user.id },
       data: { username, updated_at: new Date() },
-      select: { username: true, email: true },
+      select: { id: true, username: true, email: true },
     });
     return profile(updated);
   }

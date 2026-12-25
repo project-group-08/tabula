@@ -10,12 +10,13 @@
     "check-types": "tsc --noEmit",
     "lint": "oxlint --config ../../.oxlintrc.json .",
     "test": "vitest run",
-    "predev": "tsc --project ../../packages/contracts && prisma generate",
-    "prebuild": "tsc --project ../../packages/contracts && prisma generate",
-    "pretest": "tsc --project ../../packages/contracts && prisma generate",
-    "precheck-types": "tsc --project ../../packages/contracts && prisma generate"
+    "predev": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate",
+    "prebuild": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate",
+    "pretest": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc && prisma generate",
+    "precheck-types": "prisma generate"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "catalog:",
     "@nestjs/bullmq": "catalog:",
     "@nestjs/common": "catalog:",
     "@nestjs/config": "catalog:",
@@ -27,6 +28,7 @@
     "@nestjs/websockets": "catalog:",
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
+    "@socket.io/redis-streams-adapter": "catalog:",
     "@tabula/board-doc": "workspace:*",
     "@tabula/contracts": "workspace:*",
     "bullmq": "catalog:",
@@ -44,6 +46,7 @@
     "@tabula/typescript-config": "workspace:*",
     "@types/node": "catalog:",
     "prisma": "catalog:",
+    "socket.io-client": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

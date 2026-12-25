@@ -1,83 +1,46 @@
 "use client";
 
-import type { Vec2 } from "apeiro";
-import { createContext, use, useState, type ReactNode } from "react";
-import { useStore } from "zustand";
-import { createStore, type StoreApi } from "zustand/vanilla";
+import {
+  createContext,
+  use,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
-export type PresenceRole = "owner" | "editor" | "viewer";
+import type { EditLock, PresencePeer, PresenceStore } from "./presence-store";
 
-export type PresencePeer = {
-  id: string;
-  name: string;
-  fallback: string;
-  role: PresenceRole;
-  color: string;
-  isCurrentUser: boolean;
-};
+const PresenceContext = createContext<PresenceStore | null>(null);
 
-export type PresenceState = {
-  peers: readonly PresencePeer[];
-  cursors: Readonly<Record<string, Vec2>>;
-};
-
-export const fakePresence: PresenceState = {
-  peers: [
-    {
-      id: "me",
-      name: "Никита",
-      fallback: "Н",
-      role: "owner",
-      color: "var(--color-accent)",
-      isCurrentUser: true,
-    },
-    {
-      id: "andrey",
-      name: "Андрей",
-      fallback: "А",
-      role: "editor",
-      color: "var(--color-foreground)",
-      isCurrentUser: false,
-    },
-    {
-      id: "katya",
-      name: "Екатерина",
-      fallback: "Е",
-      role: "editor",
-      color: "var(--color-success)",
-      isCurrentUser: false,
-    },
-  ],
-  cursors: {
-    andrey: { x: 640, y: 120 },
-    katya: { x: 420, y: 360 },
-  },
-};
-
-export function createPresenceStore(
-  initial: PresenceState = fakePresence,
-): StoreApi<PresenceState> {
-  return createStore<PresenceState>()(() => initial);
-}
-
-const PresenceContext = createContext<StoreApi<PresenceState> | null>(null);
-
-export function PresenceProvider({ children }: { children: ReactNode }) {
-  const [store] = useState(() => createPresenceStore());
+export function PresenceProvider({
+  store,
+  children,
+}: {
+  store: PresenceStore;
+  children: ReactNode;
+}) {
   return <PresenceContext value={store}>{children}</PresenceContext>;
 }
 
-function usePresenceStore() {
+export function usePresenceStore() {
   const store = use(PresenceContext);
   if (!store) throw new Error("Присутствие требует PresenceProvider");
   return store;
 }
 
+const NO_PEERS: readonly PresencePeer[] = [];
+
 export function usePresencePeers(): readonly PresencePeer[] {
-  return useStore(usePresenceStore(), (state) => state.peers);
+  const store = usePresenceStore();
+  return useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    () => NO_PEERS,
+  );
 }
 
-export function useReadCursor(): (id: string) => Vec2 | null {
+const NO_LOCKS: readonly EditLock[] = [];
+
+export function useEditLocks(): readonly EditLock[] {
   const store = usePresenceStore();
-  return (id) => store.getState().cursors[id] ?? null;
+  return useSyncExternalStore(store.subscribe, store.getLocks, () => NO_LOCKS);
 }

@@ -1,10 +1,15 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { Badge } from "../badge";
 
 export type VersionItemProps = {
   title: string;
   author?: string;
+  // Картинка перед подписью автора (аватар, стопка аватаров или значок); в доступное
+  // имя не входит.
+  authorAvatar?: ReactNode;
   selected: boolean;
   currentLabel?: string;
   lineTop?: boolean;
@@ -15,6 +20,7 @@ export type VersionItemProps = {
 export function VersionItem({
   title,
   author,
+  authorAvatar,
   selected,
   currentLabel,
   lineTop = false,
@@ -55,8 +61,15 @@ export function VersionItem({
           {currentLabel && <Badge>{currentLabel}</Badge>}
         </span>
         {author && (
-          <span className="text-muted-foreground line-clamp-2 min-w-0 [overflow-wrap:anywhere] [font:var(--type-caption)]">
-            {author}
+          <span className="flex min-w-0 items-center gap-[6px]">
+            {authorAvatar && (
+              <span aria-hidden="true" className="flex shrink-0">
+                {authorAvatar}
+              </span>
+            )}
+            <span className="text-muted-foreground line-clamp-2 min-w-0 [overflow-wrap:anywhere] [font:var(--type-caption)]">
+              {author}
+            </span>
           </span>
         )}
       </span>

@@ -7,11 +7,18 @@ import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { SessionGuard } from "./session.guard.js";
 import { SessionService } from "./session.service.js";
+import { SocketAuthenticator } from "./socket-auth.js";
 
 @Module({
   imports: [PrismaModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 5 }])],
   controllers: [AuthController],
-  providers: [AuthService, SessionService, AuthEmailQueue, SessionGuard],
-  exports: [SessionGuard, SessionService],
+  providers: [
+    AuthService,
+    SessionService,
+    AuthEmailQueue,
+    SessionGuard,
+    SocketAuthenticator,
+  ],
+  exports: [SessionGuard, SessionService, SocketAuthenticator],
 })
 export class AuthModule {}
