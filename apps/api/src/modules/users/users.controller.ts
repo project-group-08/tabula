@@ -43,7 +43,7 @@ export class UsersController {
   @ApiOperation({
     summary: "Получить профиль текущего пользователя",
     description:
-      "Возвращает данные пользователя, ключ аватара, доступность отправки через Telegram (tgStatus) и настройку уведомлений (tgNotifications).",
+      "Возвращает данные пользователя, ключ и URL аватара (null без фото), доступность отправки через Telegram (tgStatus) и настройку уведомлений (tgNotifications).",
   })
   @ApiOkResponse({
     description: "Профиль пользователя",

@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,11 +41,17 @@ export class LocalFileStorage extends FileStorage {
 
   async read(key: string, range?: ByteRange) {
     const path = this.path(key);
-    const exists = await stat(path).then(
-      (info) => info.isFile(),
-      () => false,
-    );
-    return exists ? createReadStream(path, range) : null;
+    try {
+      if (!(await stat(path)).isFile()) return null;
+      const stream = createReadStream(path, range);
+      // Между stat и открытием файл могут удалить при замене аватара.
+      await once(stream, "open");
+      return stream;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return null;
+      throw error;
+    }
   }
 
   async remove(key: string) {

@@ -3,6 +3,7 @@ export {
   CommentMessageIdSchema,
   CommentThreadIdSchema,
   FileIdSchema,
+  UserIdParamSchema,
   UserIdSchema,
   VersionIdSchema,
   WorkspaceIdSchema,
@@ -15,6 +16,9 @@ export {
   type WorkspaceId,
 } from "./ids.js";
 export {
+  AVATAR_MAX_SIZE,
+  AVATAR_MAX_PIXELS,
+  AVATAR_MIME_TYPES,
   BOARD_AWARENESS_MAX_BYTES,
   BOARD_DOCUMENT_MAX_BYTES,
   BOARD_ELEMENTS_MAX,
