@@ -9,6 +9,7 @@ import {
 import * as Y from "yjs";
 
 import { BoardAccessNotifier } from "../src/modules/boards/access/board-access.notifier.js";
+import { BoardEventsService } from "../src/modules/boards/events/board-events.service.js";
 import { BoardRoom } from "../src/modules/boards/sync/board-room.js";
 import { BoardRoomsService } from "../src/modules/boards/sync/board-rooms.service.js";
 import {
@@ -57,6 +58,7 @@ let apps: App[] = [];
 
 describe.skipIf(!redisAvailable)("несколько инстансов API", () => {
   afterEach(async () => {
+    vi.useRealTimers();
     closeSockets();
     await Promise.all(apps.map((app) => app.close()));
     apps = [];
@@ -71,6 +73,38 @@ describe.skipIf(!redisAvailable)("несколько инстансов API", ()
     ];
     return { first: apps[0]!, second: apps[1]!, store };
   }
+
+  it("после паузы доставляет восстановление с другого инстанса перед переподпиской", async () => {
+    const { first, second } = await startTwo();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const socket = await connectSocket(
+      second.origin,
+      guestCookie,
+      BOARD_EVENTS_NAMESPACE,
+    );
+    await socket.timeout(2000).emitWithAck("board:subscribe", { boardId });
+    const local = second.get(BoardEventsService);
+    local.markConnections(boardId, "check");
+    local.pauseDelivery(boardId, "check");
+    local.clearMark("check");
+    const message = {
+      boardId,
+      versionId: crypto.randomUUID(),
+      versionCreatedAt: new Date().toISOString(),
+      restoredBy: { id: ownerId, name: "Никита" },
+    };
+    const received = vi.fn<() => void>();
+    socket.on("board:version-restored", received);
+    const remote = first.get(BoardEventsService);
+    remote.versionRestored(message);
+    const barrier = next(socket, "access:changed");
+    await remote.notifyAccessChanged(boardId, guestId, "editor");
+    await barrier;
+    expect(received).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledWith(message));
+    expect(received).toHaveBeenCalledTimes(1);
+  });
 
   it("доносит правку до участника на другом инстансе и до нового участника там", async () => {
     const { first, second } = await startTwo();

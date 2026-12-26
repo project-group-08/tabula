@@ -4,10 +4,12 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import {
   BOARD_LIST_PAGE_SIZE,
   BOARD_TITLE_MAX_LENGTH,
+  canEditBoard,
   type BoardRole,
   type UserSummary,
 } from "@tabula/contracts/common";
@@ -102,6 +104,46 @@ export class BoardsService {
       permanentRole: access.permanentRole,
       ...(sessionId ? { sessionId } : {}),
     };
+  }
+
+  withEditAccess<T>(
+    { user, board, sessionId }: BoardAccess,
+    source: "permanent" | "effective",
+    write: (tx: Prisma.TransactionClient) => Promise<T>,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      if (!sessionId) throw new UnauthorizedException();
+      // Удаление пространства сначала блокирует его, затем файлы и доски.
+      // Удерживаем права и сессию до фиксации правки.
+      await tx.$queryRaw`SELECT id FROM workspaces WHERE id=${board.workspace_id}::uuid FOR SHARE`;
+      if (source === "permanent") {
+        // Запись в журнал обновляет updated_at: избегаем повышения блокировки при двух восстановлениях.
+        await tx.$queryRaw`SELECT id FROM boards WHERE id=${board.id}::uuid FOR NO KEY UPDATE`;
+      } else {
+        await tx.$queryRaw`SELECT id FROM boards WHERE id=${board.id}::uuid FOR SHARE`;
+      }
+      await tx.$queryRaw`SELECT user_id FROM workspace_members
+        WHERE workspace_id=${board.workspace_id}::uuid AND user_id=${user.id} FOR SHARE`;
+      await tx.$queryRaw`SELECT user_id FROM board_members
+        WHERE board_id=${board.id}::uuid AND user_id=${user.id} FOR SHARE`;
+      const [session] = await tx.$queryRaw<
+        { id: bigint }[]
+      >`SELECT id FROM sessions
+        WHERE id=${BigInt(sessionId)} AND user_id=${user.id} AND revoked_at IS NULL
+        AND refresh_expires_at > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
+      if (!session) throw new UnauthorizedException();
+      const current = await this.getAccess(
+        user,
+        board.id,
+        source === "permanent" ? undefined : sessionId,
+        tx,
+      );
+      if (current.board.workspace_id !== board.workspace_id)
+        throw boardNotFound();
+      if (!canEditBoard(current.role))
+        throw new ForbiddenException("Недостаточно прав на доске");
+      return write(tx);
+    });
   }
 
   // Повтор с тем же id возвращает уже созданную доску: клиент мог не получить ответ.

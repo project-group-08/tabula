@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import {
@@ -13,6 +14,7 @@ import {
   ShareLinkSchema,
 } from "@tabula/contracts/http/invites";
 import { describe, it, expect, vi } from "vitest";
+import * as Y from "yjs";
 
 import { AppModule } from "../src/app.module.js";
 import { AuthEmailQueue } from "../src/modules/auth/auth-email.queue.js";
@@ -44,23 +46,26 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         SMTP_STARTTLS: "never",
         MAIL_FROM: "test@example.test",
       };
-      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
-      const worker = spawn(process.execPath, ["../worker/dist/main.js"], {
-        env: { ...process.env, ...env },
-        stdio: "ignore",
-      });
+      const apps: INestApplication[] = [];
+      let worker: ReturnType<typeof spawn> | undefined;
       async function start() {
         const module = await Test.createTestingModule({
           imports: [AppModule],
         }).compile();
         const app = module.createNestApplication({ logger: false });
+        apps.push(app);
         app.setGlobalPrefix("api");
         await app.listen(0, "127.0.0.1");
         return app;
       }
-      const api = await start();
-      const second = await start();
       try {
+        for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+        worker = spawn(process.execPath, ["../worker/dist/main.js"], {
+          env: { ...process.env, ...env },
+          stdio: "ignore",
+        });
+        const api = await start();
+        const second = await start();
         const db = api.get(PrismaService);
         const sessions = api.get(SessionService);
         const user = () =>
@@ -201,8 +206,9 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         expect((await open(g, token)).status).toBe(200);
         expect((await req(h, b)).status).toBe(404);
         expect((await req(g, ws + "/boards")).status).toBe(404);
-        for (const suffix of ["", "/comments", "/versions"])
+        for (const suffix of ["", "/comments"])
           expect((await req(g, b + suffix)).status).toBe(200);
+        expect((await req(g, b + "/versions")).status).toBe(403);
         expect((await req(g, b + "/files", "POST")).status).toBe(403);
         // Ссылка не даёт членства в пространстве исходной доски.
         const copyId = randomUUID();
@@ -248,6 +254,8 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
             // Второе соединение имитирует отзыв сразу после проверки прав.
             locks.push(
               await second.get(PrismaService).$queryRaw<unknown[]>`
+            SELECT id FROM workspaces WHERE id=${workspace.id}::uuid FOR UPDATE SKIP LOCKED`,
+              await second.get(PrismaService).$queryRaw<unknown[]>`
             SELECT id FROM boards WHERE id=${board.id}::uuid FOR UPDATE SKIP LOCKED`,
               await second.get(PrismaService).$queryRaw<unknown[]>`
             SELECT id FROM sessions WHERE id=${BigInt(result.sessionId!)} FOR UPDATE SKIP LOCKED`,
@@ -261,10 +269,30 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         });
         access.mockRestore();
         expect(uploaded.status).toBe(201);
-        expect(locks.map((rows) => rows.length)).toEqual([1, 1, 0, 0]);
+        expect(locks.map((rows) => rows.length)).toEqual([1, 1, 1, 0, 0, 0]);
         const file = (await uploaded.json()) as { id: string };
         expect((await req(g, `${b}/files/${file.id}`)).status).toBe(200);
         expect((await open(v, token)).status).toBe(200);
+        const versions = `${b}/versions`;
+        const old = new Y.Doc();
+        old.getMap("apeiro:elements").set("sticky", "Архив");
+        const saved = await db.boardVersion.create({
+          data: {
+            board_id: board.id,
+            snapshot: new Uint8Array(Y.encodeStateAsUpdate(old)),
+          },
+        });
+        old.destroy();
+        const version = `${versions}/${saved.id}`;
+        expect((await req(g, versions)).status).toBe(403);
+        expect((await req(g, `${version}/snapshot`)).status).toBe(403);
+        expect((await req(g, `${version}/restore`, "POST")).status).toBe(403);
+        expect((await req(v, versions)).status).toBe(200);
+        expect((await req(v, `${version}/snapshot`)).status).toBe(200);
+        expect((await req(v, `${version}/restore`, "POST")).status).toBe(403);
+        const restored = next(events, "board:version-restored");
+        expect((await req(e, `${version}/restore`, "POST")).status).toBe(204);
+        await expect(restored).resolves.toMatchObject({ versionId: saved.id });
         expect((await invite(v, b, [viewer.email])).status).toBe(403);
         const refreshed = await sessions.refresh(g.refreshToken);
         expect((await req(refreshed, b)).status).toBe(200);
@@ -589,11 +617,14 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         expect((await put(a, b)).status).toBe(404);
         expect((await open(h, last)).status).toBe(404);
       } finally {
-        closeSockets();
-        await Promise.all([api.close(), second.close()]);
-        worker.kill();
-        await rm(env.FILE_STORAGE_DIR, { recursive: true, force: true });
-        vi.unstubAllEnvs();
+        try {
+          closeSockets();
+          await Promise.all(apps.map(async (app) => app.close()));
+        } finally {
+          worker?.kill();
+          vi.unstubAllEnvs();
+          await rm(env.FILE_STORAGE_DIR, { recursive: true, force: true });
+        }
       }
     }, 60000);
   },

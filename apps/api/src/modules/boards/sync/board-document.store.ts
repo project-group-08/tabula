@@ -36,7 +36,11 @@ export type VersionEditor = {
 
 export abstract class BoardDocumentStore {
   abstract load(boardId: string): Promise<StoredBoardDocument>;
-  abstract appendUpdate(boardId: string, update: Uint8Array): Promise<void>;
+  abstract appendUpdate(
+    boardId: string,
+    update: Uint8Array,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
   abstract compactJournal(boardId: string): Promise<void>;
 
   abstract saveVersion(
@@ -103,16 +107,21 @@ export class PrismaBoardDocumentStore extends BoardDocumentStore {
     };
   }
 
-  async appendUpdate(boardId: string, update: Uint8Array) {
-    await this.prisma.$transaction([
-      this.prisma.boardUpdate.create({
-        data: { board_id: boardId, data: new Uint8Array(update) },
-      }),
-      this.prisma.board.updateMany({
-        where: { id: boardId },
-        data: { updated_at: new Date() },
-      }),
-    ]);
+  async appendUpdate(
+    boardId: string,
+    update: Uint8Array,
+    tx?: Prisma.TransactionClient,
+  ) {
+    const client = tx ?? this.prisma;
+    const create = client.boardUpdate.create({
+      data: { board_id: boardId, data: new Uint8Array(update) },
+    });
+    const touch = client.board.updateMany({
+      where: { id: boardId },
+      data: { updated_at: new Date() },
+    });
+    if (tx) await Promise.all([create, touch]);
+    else await this.prisma.$transaction([create, touch]);
   }
 
   async compactJournal(boardId: string) {

@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -27,6 +28,7 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 
+import type { Prisma } from "../../../generated/prisma/client.js";
 import {
   BoardEventsService,
   type ResolveSocketRole,
@@ -236,6 +238,9 @@ export class BoardRoomsService {
     boardId: string,
     versionId: string,
     restoredBy: UserSummary,
+    withAccess: <T>(
+      write: (tx: Prisma.TransactionClient) => Promise<T>,
+    ) => Promise<T>,
   ) {
     const version = await this.store.loadVersion(boardId, versionId);
     if (!version) {
@@ -249,22 +254,37 @@ export class BoardRoomsService {
       }
       let tooLarge = false;
       let applied = false;
+      let denied: HttpException | undefined;
       await room.enqueue(async () => {
         tooLarge = this.restoreExceedsLimit(room, version.snapshot);
         if (tooLarge) {
           return;
         }
         await this.saveVersion(room);
-        tooLarge = this.restoreExceedsLimit(room, version.snapshot);
-        if (tooLarge) {
-          return;
+        try {
+          const publish = await withAccess(async (tx) => {
+            if (room.closed) return;
+            tooLarge = this.restoreExceedsLimit(room, version.snapshot);
+            if (tooLarge) return;
+            const origin: RestoreOrigin = { restoredBy: restoredBy.id };
+            applied = true;
+            restoreDocument(room.document, version.snapshot, origin);
+            return this.persistBatch(room, tx);
+          });
+          // Остальные участники видят восстановление только после COMMIT.
+          publish?.();
+          if (applied) await this.compactIfNeeded(room);
+        } catch (error) {
+          // Отказ одному редактору не должен закрыть комнату для всех.
+          if (applied || !(error instanceof HttpException)) throw error;
+          denied = error;
         }
-        const origin: RestoreOrigin = { restoredBy: restoredBy.id };
-        restoreDocument(room.document, version.snapshot, origin);
-        applied = true;
-        await this.flushUnsaved(room);
       });
 
+      if (denied) {
+        this.releaseIfEmpty(room);
+        throw denied;
+      }
       if (room.closed) {
         if (applied) {
           break;
@@ -278,7 +298,7 @@ export class BoardRoomsService {
         );
       }
 
-      this.events.emit(boardId, "board:version-restored", {
+      this.events.versionRestored({
         boardId,
         versionId,
         versionCreatedAt: version.createdAt.toISOString(),
@@ -411,6 +431,10 @@ export class BoardRoomsService {
     ) {
       await this.saveVersion(room, new Date(Date.now() - VERSION_INTERVAL_MS));
     }
+    await this.compactIfNeeded(room);
+  }
+
+  private async compactIfNeeded(room: BoardRoom) {
     if (room.journalLength >= COMPACT_AFTER) {
       await this.store.compactJournal(room.boardId);
       room.journalLength = 0;
@@ -418,6 +442,11 @@ export class BoardRoomsService {
   }
 
   private async writeUnsaved(room: BoardRoom) {
+    const publish = await this.persistBatch(room);
+    return publish?.();
+  }
+
+  private async persistBatch(room: BoardRoom, tx?: Prisma.TransactionClient) {
     const batch = room.unsaved.splice(0);
     if (batch.length === 0) {
       return undefined;
@@ -426,18 +455,20 @@ export class BoardRoomsService {
       batch.length === 1
         ? batch[0]!.update
         : Y.mergeUpdates(batch.map(({ update }) => update));
-    await this.store.appendUpdate(room.boardId, merged);
-    room.journalLength += 1;
+    await this.store.appendUpdate(room.boardId, merged, tx);
+    return () => {
+      room.journalLength += 1;
 
-    for (const { update, origin } of batch) {
-      const author = authorOf(origin);
-      if (author !== undefined) {
-        room.recordEdit(author);
+      for (const { update, origin } of batch) {
+        const author = authorOf(origin);
+        if (author !== undefined) {
+          room.recordEdit(author);
+        }
+        this.toChannelExceptSender(room, origin).emit("apeiro:update", update);
       }
-      this.toChannelExceptSender(room, origin).emit("apeiro:update", update);
-    }
-    this.forwardToInstances("board:update", room.boardId, merged);
-    return { restored: batch.some(({ origin }) => isRestore(origin)) };
+      this.forwardToInstances("board:update", room.boardId, merged);
+      return { restored: batch.some(({ origin }) => isRestore(origin)) };
+    };
   }
 
   private broadcastAwareness(

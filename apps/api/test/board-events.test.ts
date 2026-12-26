@@ -199,12 +199,71 @@ it("при сбое БД приостанавливает события и во
   events.emit(boardId, "board:version-created", { boardId });
   await expect(blocked).resolves.toBe(true);
   expect(changed).not.toHaveBeenCalled();
-  const resumed = next(socket, "board:resumed");
+  const reconnect = next(socket, "disconnect");
   await vi.advanceTimersByTimeAsync(30_000);
-  await expect(resumed).resolves.toEqual({ boardId });
-  const received = next(socket, "board:version-created");
+  await expect(reconnect).resolves.toBe("io server disconnect");
+  const fresh = await subscribe();
+  const received = next(fresh.socket, "board:version-created");
   events.emit(boardId, "board:version-created", { boardId });
   await expect(received).resolves.toEqual({ boardId });
+});
+
+it("перед переподпиской учитывает восстановление каждой доски на сокете", async () => {
+  const db = mockDatabase();
+  const other = crypto.randomUUID();
+  db.boards.set(other, { ...db.boards.get(boardId)!, id: other });
+  app = await setupBoardApp(db);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const { socket } = await subscribe();
+  await socket.timeout(2000).emitWithAck("board:subscribe", { boardId: other });
+  const events = app.get(BoardEventsService);
+  const restored = vi.fn<(message: { boardId: string }) => void>();
+  socket.on("board:version-restored", restored);
+  for (const id of [boardId, other]) {
+    events.markConnections(id, "check");
+    events.pauseDelivery(id, "check");
+    events.clearMark("check");
+    events.versionRestored({
+      boardId: id,
+      versionId: crypto.randomUUID(),
+      versionCreatedAt: new Date().toISOString(),
+      restoredBy: { id: ownerId, name: "Никита" },
+    });
+  }
+  const closed = next(socket, "disconnect");
+  await vi.advanceTimersByTimeAsync(30_000);
+  await closed;
+  expect(
+    restored.mock.calls.map(([message]) => message.boardId).sort(),
+  ).toEqual([boardId, other].sort());
+});
+
+it("устаревшая проверка не снимает новую паузу после отзыва", async () => {
+  const db = mockDatabase(ownerId, "viewer");
+  app = await setupBoardApp(db);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const { socket } = await subscribe(guestCookie);
+  const events = app.get(BoardEventsService);
+  const boards = app.get(BoardsService);
+  const check = boards.getSocketAccess.bind(boards);
+  vi.spyOn(boards, "getSocketAccess")
+    .mockRejectedValueOnce(new Error("БД"))
+    .mockImplementationOnce(async (...args) => {
+      const stale = await check(...args);
+      db.members.delete(guestId);
+      events.markConnections(boardId, "snapshot");
+      events.pauseDelivery(boardId, "snapshot");
+      events.clearMark("snapshot");
+      return stale;
+    });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(db.members.has(guestId)).toBe(false);
+  const blocked = silence(socket, "board:version-created");
+  events.emit(boardId, "board:version-created", { boardId });
+  await expect(blocked).resolves.toBe(true);
+  const revoked = next(socket, "access:changed");
+  await vi.advanceTimersByTimeAsync(30_000);
+  await expect(revoked).resolves.toEqual({ boardId, role: null });
 });
 
 it("повторяет пересчёт после сбоя уведомления об отзыве ссылки на обоих каналах", async () => {

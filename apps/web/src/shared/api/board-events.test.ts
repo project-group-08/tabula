@@ -99,18 +99,6 @@ it("входит в канал доски и отдаёт события тол�
   expect(onSecond).not.toHaveBeenCalled();
 });
 
-it("после паузы перечитывает данные только восстановленной подписки", async () => {
-  const subscribe = await load();
-  const onSubscribed = vi.fn<() => void>();
-  subscribe(first, { onSubscribed });
-  onSubscribed.mockClear();
-  socket().receive("board:resumed", { boardId: second });
-  socket().receive("board:resumed", {});
-  expect(onSubscribed).not.toHaveBeenCalled();
-  socket().receive("board:resumed", { boardId: first });
-  expect(onSubscribed).toHaveBeenCalledTimes(1);
-});
-
 it("пропускает событие, которое не прошло схему", async () => {
   const subscribe = await load();
   const onAccessChanged = vi.fn<(message: unknown) => void>();

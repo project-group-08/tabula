@@ -2,15 +2,13 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 
 import {
-  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
-  UnauthorizedException,
   UnsupportedMediaTypeException,
 } from "@nestjs/common";
-import { FILE_MIME_TYPES, canEditBoard } from "@tabula/contracts/common";
+import { FILE_MIME_TYPES } from "@tabula/contracts/common";
 import {
   type BoardFile,
   type FileMime,
@@ -45,11 +43,9 @@ export class FilesService {
     @Inject(BoardsService) private readonly boards: BoardsService,
   ) {}
 
-  async upload(
-    { user, board, sessionId }: BoardAccess,
-    file: UploadedFile,
-  ): Promise<BoardFile> {
+  async upload(access: BoardAccess, file: UploadedFile): Promise<BoardFile> {
     try {
+      const { user, board } = access;
       const meta = await checkFile(file);
       const id = randomUUID();
       const path = `boards/${board.id}/${id}`;
@@ -66,33 +62,8 @@ export class FilesService {
         file,
       );
 
-      const record = await this.prisma
-        .$transaction(async (tx) => {
-          if (!sessionId) throw new UnauthorizedException();
-          // Изменение ссылки берёт FOR UPDATE на доске. До публикации также
-          // удерживаем роли и сессию, чтобы отзыв не прошёл между чтением и записью.
-          await tx.$queryRaw`SELECT id FROM boards WHERE id=${board.id}::uuid FOR SHARE`;
-          await tx.$queryRaw`SELECT user_id FROM workspace_members
-            WHERE workspace_id=${board.workspace_id}::uuid AND user_id=${user.id} FOR SHARE`;
-          await tx.$queryRaw`SELECT user_id FROM board_members
-            WHERE board_id=${board.id}::uuid AND user_id=${user.id} FOR SHARE`;
-          const [session] = await tx.$queryRaw<
-            { id: bigint }[]
-          >`SELECT id FROM sessions
-            WHERE id=${BigInt(sessionId)} AND user_id=${user.id} AND revoked_at IS NULL
-            AND refresh_expires_at > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
-          if (!session) throw new UnauthorizedException();
-          const { role, board: current } = await this.boards.getAccess(
-            user,
-            board.id,
-            sessionId,
-            tx,
-          );
-          if (current.workspace_id !== board.workspace_id)
-            throw new NotFoundException("Доска не найдена");
-          if (!canEditBoard(role)) {
-            throw new ForbiddenException("Недостаточно прав на доске");
-          }
+      const record = await this.boards
+        .withEditAccess(access, "effective", (tx) => {
           return tx.asset.update({
             where: {
               id,

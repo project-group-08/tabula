@@ -14,7 +14,7 @@ import { CommentThreadSchema } from "../http/comments.js";
 // отдельным сокетом Apeiro (ADR-0018).
 export const BOARD_EVENTS_NAMESPACE = "/events";
 
-// Тело board:subscribe, board:unsubscribe и board:resumed.
+// Тело board:subscribe и board:unsubscribe.
 export const BoardSubscriptionSchema = z.object({
   boardId: BoardIdSchema,
 });
@@ -89,7 +89,6 @@ export interface BoardEventsClientToServerEvents {
 export interface BoardEventsServerToClientEvents {
   "access:changed": (message: AccessChanged) => void;
   "board:meta-changed": (message: BoardMetaChanged) => void;
-  "board:resumed": (message: BoardSubscription) => void;
   "board:version-created": (message: BoardVersionCreated) => void;
   "board:version-restored": (message: BoardVersionRestored) => void;
   "comment:changed": (message: CommentChanged) => void;

@@ -28,15 +28,18 @@ import {
 import { BoardsService } from "../boards.service.js";
 import {
   BoardEventsService,
+  type EventsBetweenServers,
   type EventsNamespace,
   boardEventsChannel,
   boardEventsPendingRoom,
+  invalidatedCheck,
+  invalidatedJoin,
 } from "./board-events.service.js";
 
 type EventsSocket = Socket<
   BoardEventsClientToServerEvents,
   BoardEventsServerToClientEvents,
-  Record<string, never>,
+  EventsBetweenServers,
   SocketUserData
 >;
 
@@ -77,12 +80,15 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
     socket.onAnyOutgoing((event: string, payload: unknown) => {
       if (event !== "access:changed") return;
       const { boardId, role } = AccessChangedSchema.parse(payload);
-      if (!role) subscriptions.delete(boardId);
-      else if (subscriptions.has(boardId))
+      if (!role) {
+        subscriptions.delete(boardId);
+        this.events.takeRestore(socket, boardId);
+      } else if (subscriptions.has(boardId))
         subscriptions.set(boardId, { role, checking: false });
     });
     // Если межсерверное уведомление потерялось, пассивная подписка тоже
     // должна закончиться. В отличие от документа у неё нет входящих правок.
+    let reconnect = false;
     const timer = setInterval(() => {
       for (const [boardId, subscription] of subscriptions) {
         if (!socket.rooms.has(boardEventsChannel(boardId))) {
@@ -95,6 +101,19 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
           subscriptions.get(boardId) === subscription &&
           socket.rooms.has(boardEventsChannel(boardId));
         void this.recheck(socket, boardId, subscription, current)
+          .then((resumed) => {
+            if (resumed) reconnect = true;
+            // Сокет общий на вкладку. Даём остальным доскам доставить
+            // пропущенные восстановления до повторного входа в /events.
+            if (
+              reconnect &&
+              ![...subscriptions.keys()].some((id) =>
+                socket.rooms.has(boardEventsPendingRoom(id)),
+              )
+            ) {
+              socket.disconnect(false);
+            }
+          })
           .catch(() => socket.disconnect(false))
           .finally(() => {
             subscription.checking = false;
@@ -118,6 +137,7 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
       if (message.success) {
         const boardId = message.data.boardId.toLowerCase();
         subscriptions.delete(boardId);
+        this.events.takeRestore(socket, boardId);
         const subscribes = pending.get(boardId);
         if (subscribes) {
           subscribes.cancelled = true;
@@ -136,6 +156,8 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
     current: () => boolean,
   ) {
     const waiting = boardEventsPendingRoom(boardId);
+    const invalidated = invalidatedCheck(boardId);
+    if (socket.rooms.has(invalidated)) await socket.leave(invalidated);
     const paused = socket.rooms.has(waiting);
     let role: BoardRole;
     try {
@@ -148,17 +170,20 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
         await socket.leave(waiting);
       } else {
         // Рассылки исключают эту комнату, пока права не подтверждены.
-        await socket.join(waiting);
+        await socket.join([waiting, invalidatedJoin(boardId)]);
         this.logger.warn(`Не удалось перепроверить доступ к доске ${boardId}`);
       }
       return;
     }
-    if (!current()) return;
+    if (!current() || socket.rooms.has(invalidated)) return;
     if (role !== subscription.role)
       socket.emit("access:changed", { boardId, role });
     if (paused) {
+      const restored = this.events.takeRestore(socket, boardId);
+      if (restored) socket.emit("board:version-restored", restored);
       await socket.leave(waiting);
-      socket.emit("board:resumed", { boardId });
+      // После переподключения клиент перечитает также комментарии и метаданные.
+      return true;
     }
   }
 
@@ -217,7 +242,10 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
         return { ok: false, error: "Подписку отменили" };
       }
       const joined = socket.rooms.has(channel);
+      if (!joined) this.events.takeRestore(socket, boardId);
       await socket.join(joined ? channel : [channel, pendingRoom]);
+      const invalidated = invalidatedJoin(boardId);
+      if (socket.rooms.has(invalidated)) await socket.leave(invalidated);
       const previousChecks = [...socket.rooms].filter((room) =>
         room.startsWith(`${channel}:check:`),
       );
@@ -236,6 +264,15 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
       if (subscribes.cancelled) {
         return { ok: false, error: "Подписку отменили" };
       }
+      if (socket.rooms.has(invalidated) || !socket.rooms.has(channel)) {
+        if (!joined) {
+          await socket.leave(channel);
+          await socket.leave(pendingRoom);
+        }
+        return { ok: false, error: "Не удалось подписаться" };
+      }
+      const restored = this.events.takeRestore(socket, boardId);
+      if (restored) socket.emit("board:version-restored", restored);
       await socket.leave(pendingRoom);
       // Повторная подписка на том же сокете уже прошла новую проверку.
       for (const room of previousChecks) await socket.leave(room);
