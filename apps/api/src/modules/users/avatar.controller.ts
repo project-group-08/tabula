@@ -19,22 +19,11 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import {
-  ApiBadRequestResponse,
   ApiBody,
-  ApiConflictResponse,
   ApiConsumes,
-  ApiCookieAuth,
-  ApiForbiddenResponse,
   ApiNoContentResponse,
-  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
-  ApiPayloadTooLargeResponse,
-  ApiProduces,
-  ApiTags,
-  ApiTooManyRequestsResponse,
-  ApiUnauthorizedResponse,
-  ApiUnsupportedMediaTypeResponse,
 } from "@nestjs/swagger";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import {
@@ -45,19 +34,21 @@ import {
 } from "@tabula/contracts/common";
 import { AvatarSchema } from "@tabula/contracts/http/profile";
 
+import { ApiErrorResponse } from "../../common/api-error-response.decorator.js";
+import {
+  ApiSessionResource,
+  binaryContent,
+} from "../../common/api-resource.decorator.js";
 import { userThrottle } from "../../common/user-throttle.js";
 import { AuthOriginGuard } from "../auth/auth-request.guard.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
-import { ACCESS_COOKIE } from "../auth/session-cookies.js";
 import type { SessionUser } from "../auth/session-request.js";
 import { SessionGuard } from "../auth/session.guard.js";
 import type { UploadedFile as UploadedFileData } from "../files/files.service.js";
 import { AvatarService } from "./avatar.service.js";
 
 @Controller("users")
-@ApiTags("Пользователи")
-@ApiCookieAuth(ACCESS_COOKIE)
-@ApiUnauthorizedResponse({ description: "Требуется активная сессия" })
+@ApiSessionResource("Пользователи")
 @UseGuards(SessionGuard)
 export class AvatarController {
   constructor(@Inject(AvatarService) private readonly avatars: AvatarService) {}
@@ -85,14 +76,15 @@ export class AvatarController {
     },
   })
   @ApiOkResponse({ standardSchema: AvatarSchema })
-  @ApiBadRequestResponse({ description: "Требуется один файл в поле file" })
-  @ApiForbiddenResponse({ description: "Недопустимый Origin" })
-  @ApiConflictResponse({ description: "Аватар изменился во время загрузки" })
-  @ApiPayloadTooLargeResponse({ description: "Файл больше 2 МБ" })
-  @ApiUnsupportedMediaTypeResponse({
-    description: "Неверный формат изображения",
-  })
-  @ApiTooManyRequestsResponse({ description: "Превышен лимит загрузок" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Требуется один файл в поле file")
+  @ApiErrorResponse(HttpStatus.FORBIDDEN, "Недопустимый Origin")
+  @ApiErrorResponse(HttpStatus.CONFLICT, "Аватар изменился во время загрузки")
+  @ApiErrorResponse(HttpStatus.PAYLOAD_TOO_LARGE, "Файл больше 2 МБ")
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Неверный формат изображения",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Превышен лимит загрузок")
   upload(
     @CurrentUser() user: SessionUser,
     @UploadedFile() file: UploadedFileData | undefined,
@@ -109,8 +101,8 @@ export class AvatarController {
     description: "Требуется Origin приложения.",
   })
   @ApiNoContentResponse({ description: "Аватар отсутствует" })
-  @ApiForbiddenResponse({ description: "Недопустимый Origin" })
-  @ApiConflictResponse({ description: "Аватар изменился во время удаления" })
+  @ApiErrorResponse(HttpStatus.FORBIDDEN, "Недопустимый Origin")
+  @ApiErrorResponse(HttpStatus.CONFLICT, "Аватар изменился во время удаления")
   remove(@CurrentUser() user: SessionUser) {
     return this.avatars.remove(user.id);
   }
@@ -121,10 +113,12 @@ export class AvatarController {
     description:
       "Доступен владельцу и участникам общего пространства или активной доски.",
   })
-  @ApiProduces(...AVATAR_MIME_TYPES)
-  @ApiOkResponse({ schema: { type: "string", format: "binary" } })
-  @ApiBadRequestResponse({ description: "Неверный идентификатор пользователя" })
-  @ApiNotFoundResponse({ description: "Аватар отсутствует или недоступен" })
+  @ApiOkResponse({ content: binaryContent(...AVATAR_MIME_TYPES) })
+  @ApiErrorResponse(
+    HttpStatus.BAD_REQUEST,
+    "Неверный идентификатор пользователя",
+  )
+  @ApiErrorResponse(HttpStatus.NOT_FOUND, "Аватар отсутствует или недоступен")
   @Header("Cache-Control", "private, no-store")
   @Header("X-Content-Type-Options", "nosniff")
   @Header("Content-Security-Policy", "default-src 'none'; sandbox")
