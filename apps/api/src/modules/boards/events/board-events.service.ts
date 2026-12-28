@@ -10,14 +10,10 @@ import type { Namespace } from "socket.io";
 import type { SocketUserData } from "../../auth/socket-auth.js";
 import { BoardCluster } from "../sync/board-cluster.js";
 
-export type EventsBetweenServers = {
-  "board:version-restored": (message: BoardVersionRestored) => void;
-};
-
 export type EventsNamespace = Namespace<
   BoardEventsClientToServerEvents,
   BoardEventsServerToClientEvents,
-  EventsBetweenServers,
+  Record<string, never>,
   SocketUserData
 >;
 type EventName = keyof BoardEventsServerToClientEvents;
@@ -34,6 +30,10 @@ export const invalidatedJoin = (boardId: string) =>
 export class BoardEventsService {
   private readonly logger = new Logger(BoardEventsService.name);
   private namespace: EventsNamespace | undefined;
+  private canReadHistory?: (
+    data: SocketUserData,
+    boardId: string,
+  ) => Promise<boolean>;
   private readonly missed = new WeakMap<
     object,
     Map<string, BoardVersionRestored>
@@ -41,11 +41,13 @@ export class BoardEventsService {
 
   constructor(@Inject(BoardCluster) private readonly cluster: BoardCluster) {}
 
-  attach(namespace: EventsNamespace) {
+  attach(
+    namespace: EventsNamespace,
+    canReadHistory: (data: SocketUserData, boardId: string) => Promise<boolean>,
+  ) {
     this.namespace = namespace;
-    namespace.on("board:version-restored", (message) =>
-      this.restoreLocally(message),
-    );
+    this.canReadHistory = canReadHistory;
+    this.cluster.onRestore = (message) => this.restoreLocally(message);
   }
 
   // Каждый сервер сам различает активные и приостановленные подписки в момент доставки.
@@ -55,17 +57,37 @@ export class BoardEventsService {
     if (!namespace) return;
     const channel = boardEventsChannel(message.boardId);
     const waiting = boardEventsPendingRoom(message.boardId);
-    namespace.local
-      .to(channel)
-      .except(waiting)
-      .emit("board:version-restored", message);
-    for (const id of namespace.adapter.rooms.get(waiting) ?? []) {
+    for (const id of namespace.adapter.rooms.get(channel) ?? []) {
       const socket = namespace.sockets.get(id);
       if (!socket?.rooms.has(channel)) continue;
       const messages =
         this.missed.get(socket) ?? new Map<string, BoardVersionRestored>();
       messages.set(message.boardId, message);
       this.missed.set(socket, messages);
+      if (socket.rooms.has(waiting)) continue;
+      // Ссылка разрешает синхронизацию текущего документа, но не чтение архива.
+      void this.canReadHistory?.(socket.data, message.boardId)
+        .then((allowed) => {
+          if (
+            messages.get(message.boardId) !== message ||
+            socket.rooms.has(waiting)
+          )
+            return;
+          messages.delete(message.boardId);
+          if (allowed && socket.rooms.has(channel))
+            socket.emit("board:version-restored", message);
+        })
+        .catch(() => {
+          if (
+            messages.get(message.boardId) === message &&
+            socket.rooms.has(channel)
+          )
+            return socket.join([
+              waiting,
+              invalidatedCheck(message.boardId),
+              invalidatedJoin(message.boardId),
+            ]);
+        });
     }
   }
 
@@ -78,8 +100,7 @@ export class BoardEventsService {
 
   versionRestored(message: BoardVersionRestored) {
     this.restoreLocally(message);
-    if (this.cluster.enabled)
-      this.namespace?.serverSideEmit("board:version-restored", message);
+    this.cluster.publishControl(message);
   }
 
   emit<E extends Exclude<EventName, "board:version-restored">>(
@@ -127,9 +148,10 @@ export class BoardEventsService {
     boardIds: string[],
     resolve: ResolveSocketRole,
     userId?: number,
+    local = false,
   ) {
     if (!this.namespace || !boardIds.length) return;
-    const sockets = await this.namespace
+    const sockets = await (local ? this.namespace.local : this.namespace)
       .in(boardIds.map(boardEventsChannel))
       .fetchSockets();
     for (const socket of sockets) {
@@ -153,6 +175,16 @@ export class BoardEventsService {
 
   clearMark(snapshot: string) {
     this.namespace?.in(snapshot).socketsLeave(snapshot);
+  }
+
+  pauseLocal(boardId: string) {
+    this.namespace?.local
+      .in(boardEventsChannel(boardId))
+      .socketsJoin([
+        boardEventsPendingRoom(boardId),
+        invalidatedCheck(boardId),
+        invalidatedJoin(boardId),
+      ]);
   }
 
   pauseDelivery(boardId: string, snapshot: string) {

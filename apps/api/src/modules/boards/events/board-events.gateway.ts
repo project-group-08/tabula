@@ -28,7 +28,6 @@ import {
 import { BoardsService } from "../boards.service.js";
 import {
   BoardEventsService,
-  type EventsBetweenServers,
   type EventsNamespace,
   boardEventsChannel,
   boardEventsPendingRoom,
@@ -39,7 +38,7 @@ import {
 type EventsSocket = Socket<
   BoardEventsClientToServerEvents,
   BoardEventsServerToClientEvents,
-  EventsBetweenServers,
+  Record<string, never>,
   SocketUserData
 >;
 
@@ -68,7 +67,9 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
   ) {}
 
   afterInit(namespace: EventsNamespace) {
-    this.events.attach(namespace);
+    this.events.attach(namespace, async (data, boardId) =>
+      Boolean((await this.boards.getSocketAccess(data, boardId)).permanentRole),
+    );
     namespace.use(this.auth.middleware());
   }
 
@@ -160,8 +161,12 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
     if (socket.rooms.has(invalidated)) await socket.leave(invalidated);
     const paused = socket.rooms.has(waiting);
     let role: BoardRole;
+    let permanentRole: BoardRole | null | undefined;
     try {
-      ({ role } = await this.boards.getSocketAccess(socket.data, boardId));
+      ({ role, permanentRole } = await this.boards.getSocketAccess(
+        socket.data,
+        boardId,
+      ));
     } catch (error) {
       if (!current()) return;
       if (error instanceof NotFoundException) {
@@ -180,7 +185,8 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
       socket.emit("access:changed", { boardId, role });
     if (paused) {
       const restored = this.events.takeRestore(socket, boardId);
-      if (restored) socket.emit("board:version-restored", restored);
+      if (restored && permanentRole)
+        socket.emit("board:version-restored", restored);
       await socket.leave(waiting);
       // После переподключения клиент перечитает также комментарии и метаданные.
       return true;
@@ -249,7 +255,7 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
       const previousChecks = [...socket.rooms].filter((room) =>
         room.startsWith(`${channel}:check:`),
       );
-      const { role } = await this.boards
+      const { role, permanentRole } = await this.boards
         .getSocketAccess(socket.data, boardId)
         .catch(async (error: unknown) => {
           if (
@@ -272,7 +278,8 @@ export class BoardEventsGateway implements OnGatewayInit, OnGatewayConnection {
         return { ok: false, error: "Не удалось подписаться" };
       }
       const restored = this.events.takeRestore(socket, boardId);
-      if (restored) socket.emit("board:version-restored", restored);
+      if (restored && permanentRole)
+        socket.emit("board:version-restored", restored);
       await socket.leave(pendingRoom);
       // Повторная подписка на том же сокете уже прошла новую проверку.
       for (const room of previousChecks) await socket.leave(room);

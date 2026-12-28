@@ -11,6 +11,7 @@ import { PrismaService } from "../../../prisma/prisma.service.js";
 import { SessionService } from "../../auth/session.service.js";
 import { BoardEventsService } from "../events/board-events.service.js";
 import type { ResolveSocketRole } from "../events/board-events.service.js";
+import { BoardCluster } from "../sync/board-cluster.js";
 import { BoardRoomsService } from "../sync/board-rooms.service.js";
 import { BoardAccessPolicy } from "./board-access.policy.js";
 
@@ -22,7 +23,23 @@ export class BoardAccessNotifier {
     @Inject(BoardAccessPolicy) private readonly policy: BoardAccessPolicy,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(SessionService) private readonly sessions: SessionService,
-  ) {}
+    @Inject(BoardCluster) private readonly cluster: BoardCluster,
+  ) {
+    cluster.onRecheck = async (boardId) => {
+      // При потере команд адаптера каждый инстанс проверяет свои сокеты сам.
+      // Задержавшееся сообщение не должно отключить новую разрешённую сессию.
+      try {
+        const { ids, resolve } = await this.resolver("board", boardId);
+        await Promise.all([
+          this.events.refreshAccess(ids, resolve, undefined, true),
+          this.rooms.refreshAccess(ids, resolve, undefined, true),
+        ]);
+      } catch {
+        this.events.pauseLocal(boardId);
+        this.rooms.disconnectLocal(boardId);
+      }
+    };
+  }
 
   async refresh(target: "board" | "workspace", id: string, userId?: number) {
     const resourceId = id.toLowerCase();
@@ -76,6 +93,7 @@ export class BoardAccessNotifier {
     if (snapshot) {
       if (checkEvents) this.events.pauseDelivery(resourceId, snapshot);
       if (checkDocument) this.rooms.disconnectUnverified(snapshot);
+      this.cluster.publishControl(resourceId);
     }
     throw new ServiceUnavailableException("Не удалось обновить подключения");
   }

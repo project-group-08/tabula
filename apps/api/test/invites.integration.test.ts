@@ -13,7 +13,7 @@ import {
   InviteResultsSchema,
   ShareLinkSchema,
 } from "@tabula/contracts/http/invites";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, onTestFinished } from "vitest";
 import * as Y from "yjs";
 
 import { AppModule } from "../src/app.module.js";
@@ -58,7 +58,18 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         await app.listen(0, "127.0.0.1");
         return app;
       }
-      try {
+      onTestFinished(async () => {
+        try {
+          closeSockets();
+          await Promise.all(apps.map(async (app) => app.close()));
+        } finally {
+          worker?.kill();
+          vi.unstubAllEnvs();
+          await rm(env.FILE_STORAGE_DIR, { recursive: true, force: true });
+        }
+      });
+      await run();
+      async function run() {
         for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
         worker = spawn(process.execPath, ["../worker/dist/main.js"], {
           env: { ...process.env, ...env },
@@ -290,9 +301,21 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         expect((await req(v, versions)).status).toBe(200);
         expect((await req(v, `${version}/snapshot`)).status).toBe(200);
         expect((await req(v, `${version}/restore`, "POST")).status).toBe(403);
-        const restored = next(events, "board:version-restored");
+        const permanent = await connectSocket(remote, cookie(v), "/events");
+        await permanent
+          .timeout(2000)
+          .emitWithAck("board:subscribe", { boardId: board.id });
+        const restored = next(permanent, "board:version-restored");
+        const leak = vi.fn<() => void>();
+        events.on("board:version-restored", leak);
         expect((await req(e, `${version}/restore`, "POST")).status).toBe(204);
         await expect(restored).resolves.toMatchObject({ versionId: saved.id });
+        await expect(
+          events
+            .timeout(2000)
+            .emitWithAck("board:subscribe", { boardId: board.id }),
+        ).resolves.toMatchObject({ ok: true });
+        expect(leak).not.toHaveBeenCalled();
         expect((await invite(v, b, [viewer.email])).status).toBe(403);
         const refreshed = await sessions.refresh(g.refreshToken);
         expect((await req(refreshed, b)).status).toBe(200);
@@ -397,14 +420,46 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         const elevation = await results(await invite(e, b, [viewer.email]));
         expect(elevation[0]?.status).toBe("invited");
         const elevated = await letter(viewer.email);
-        await db.workspaceMember.update({
-          where: {
-            workspace_id_user_id: {
-              workspace_id: workspace.id,
-              user_id: editor.id,
+        await db.boardMember.create({
+          data: { board_id: board.id, user_id: editor.id, role: "editor" },
+        });
+        await db.$transaction(async (tx) => {
+          await tx.workspaceMember.update({
+            where: {
+              workspace_id_user_id: {
+                workspace_id: workspace.id,
+                user_id: editor.id,
+              },
             },
+            data: { role: "viewer" },
+          });
+          const result = await db
+            .$transaction(async (other) => {
+              await other.$executeRaw`SET LOCAL lock_timeout = '300ms'`;
+              await other.boardMember.update({
+                where: {
+                  board_id_user_id: { board_id: board.id, user_id: editor.id },
+                },
+                data: { role: "viewer" },
+              });
+            })
+            .then(
+              () => "committed",
+              (error: unknown) => String(error),
+            );
+          expect(result).toContain("lock timeout");
+        });
+        await db.boardMember.update({
+          where: {
+            board_id_user_id: { board_id: board.id, user_id: editor.id },
           },
           data: { role: "viewer" },
+        });
+        expect((await preview(v, elevated)).status).toBe(410);
+        await db.boardMember.delete({
+          where: {
+            board_id_user_id: { board_id: board.id, user_id: editor.id },
+          },
         });
         await db.workspaceMember.update({
           where: {
@@ -616,15 +671,6 @@ describe.runIf(new ConfigService().get("BOA39_LOCAL") === "1")(
         });
         expect((await put(a, b)).status).toBe(404);
         expect((await open(h, last)).status).toBe(404);
-      } finally {
-        try {
-          closeSockets();
-          await Promise.all(apps.map(async (app) => app.close()));
-        } finally {
-          worker?.kill();
-          vi.unstubAllEnvs();
-          await rm(env.FILE_STORAGE_DIR, { recursive: true, force: true });
-        }
       }
     }, 60000);
   },
