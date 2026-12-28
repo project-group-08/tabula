@@ -15,6 +15,12 @@ export type FileId = z.infer<typeof FileIdSchema>;
 
 export const UserIdSchema = z.int().positive();
 
+export const UserIdParamSchema = z
+  .string()
+  .regex(/^[0-9]+$/)
+  .pipe(z.coerce.number())
+  .pipe(UserIdSchema.max(2_147_483_647));
+
 export type UserId = z.infer<typeof UserIdSchema>;
 
 export const VersionIdSchema = z.uuid();
