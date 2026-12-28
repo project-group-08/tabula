@@ -10,6 +10,7 @@ import {
   createWorkspace,
   workspacesQueryOptions,
 } from "@/shared/api";
+import { initial } from "@/shared/lib/initial";
 import {
   routes,
   workspaceSections,
@@ -29,10 +30,6 @@ function memberLabel(count: number) {
   const label =
     form === "one" || form === "few" ? memberForms[form] : "участников";
   return `${count} ${label}`;
-}
-
-function initial(name: string) {
-  return Array.from(name.trimStart())[0]?.toLocaleUpperCase("ru") ?? "";
 }
 
 type AppShellProps = {

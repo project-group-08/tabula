@@ -3,38 +3,29 @@ import {
   Controller,
   Get,
   Header,
+  HttpStatus,
   Inject,
   Patch,
   StandardSchemaValidationPipe,
   UseGuards,
 } from "@nestjs/common";
-import {
-  ApiBadRequestResponse,
-  ApiCookieAuth,
-  ApiForbiddenResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-  ApiUnsupportedMediaTypeResponse,
-} from "@nestjs/swagger";
+import { ApiOkResponse, ApiOperation } from "@nestjs/swagger";
 import {
   ProfileSchema,
   UpdateProfileSchema,
   type UpdateProfile,
 } from "@tabula/contracts/http/profile";
 
+import { ApiErrorResponse } from "../../common/api-error-response.decorator.js";
+import { ApiSessionResource } from "../../common/api-resource.decorator.js";
 import { AuthJsonGuard, AuthOriginGuard } from "../auth/auth-request.guard.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
-import { ACCESS_COOKIE } from "../auth/session-cookies.js";
 import type { SessionUser } from "../auth/session-request.js";
 import { SessionGuard } from "../auth/session.guard.js";
 import { UsersService } from "./users.service.js";
 
 @Controller("users/profile")
-@ApiTags("Пользователи")
-@ApiCookieAuth(ACCESS_COOKIE)
-@ApiUnauthorizedResponse({ description: "Требуется активная сессия" })
+@ApiSessionResource("Пользователи")
 @UseGuards(SessionGuard)
 export class UsersController {
   constructor(@Inject(UsersService) private readonly users: UsersService) {}
@@ -64,13 +55,15 @@ export class UsersController {
     description: "Обновлённый профиль",
     standardSchema: ProfileSchema,
   })
-  @ApiBadRequestResponse({
-    description: "Пустой объект, лишние поля или неверные значения",
-  })
-  @ApiForbiddenResponse({ description: "Отсутствует или недопустим Origin" })
-  @ApiUnsupportedMediaTypeResponse({
-    description: "Требуется Content-Type: application/json",
-  })
+  @ApiErrorResponse(
+    HttpStatus.BAD_REQUEST,
+    "Пустой объект, лишние поля или неверные значения",
+  )
+  @ApiErrorResponse(HttpStatus.FORBIDDEN, "Отсутствует или недопустим Origin")
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Требуется Content-Type: application/json",
+  )
   @UseGuards(AuthOriginGuard, AuthJsonGuard)
   @Header("Cache-Control", "no-store")
   updateProfile(

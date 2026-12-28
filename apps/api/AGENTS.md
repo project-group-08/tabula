@@ -9,7 +9,7 @@ NestJS 12, Socket.IO 4 и Prisma 7 ([ADR-0009](../../docs/adr/0009-nestjs-prisma
 - `pnpm --filter @tabula/api dev`: NestJS на `http://localhost:4000` с перезапуском при изменениях; для модуля авторизации нужен локальный PostgreSQL.
 - `pnpm --filter @tabula/api build`: сборка в `dist`.
 - `pnpm --filter @tabula/api start`: запуск собранного приложения; локальный `.env` загружается, если существует.
-- `pnpm --filter @tabula/api check-types`: TypeScript без сборки.
+- `pnpm exec turbo run check-types --filter=@tabula/api`: TypeScript без сборки приложения; `contracts` и `board-doc` перед проверкой собирает Turborepo.
 - `pnpm --filter @tabula/api test`: `vitest run`, PostgreSQL и почтовый транспорт в тестах подменяются.
 - Схема и миграции в `prisma/`. Перед первым запуском применяй миграции только к локальной БД.
 

@@ -15,8 +15,7 @@
     "build-storybook": "storybook build --output-dir .next/storybook",
     "predev": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc",
     "prebuild": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc",
-    "pretest": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc",
-    "precheck-types": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc"
+    "pretest": "tsc --project ../../packages/contracts && tsc --project ../../packages/board-doc"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",

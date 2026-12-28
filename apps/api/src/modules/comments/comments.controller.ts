@@ -17,6 +17,7 @@ import {
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
+  ApiOperation,
 } from "@nestjs/swagger";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import {
@@ -35,6 +36,8 @@ import {
   type UpdateCommentThread,
 } from "@tabula/contracts/http/comments";
 
+import { ApiErrorResponse } from "../../common/api-error-response.decorator.js";
+import { ApiBoardResource } from "../../common/api-resource.decorator.js";
 import { userThrottle } from "../../common/user-throttle.js";
 import { AuthJsonGuard, AuthOriginGuard } from "../auth/auth-request.guard.js";
 import { SessionGuard } from "../auth/session.guard.js";
@@ -55,6 +58,7 @@ const messageIdParam = {
 };
 
 @Controller("boards/:boardId/comments")
+@ApiBoardResource("Комментарии")
 @Throttle(userThrottle(30))
 export class CommentsController {
   constructor(
@@ -62,6 +66,7 @@ export class CommentsController {
   ) {}
 
   @Get()
+  @ApiOperation({ summary: "Получить ветки комментариев" })
   @UseGuards(SessionGuard, BoardAccessGuard)
   @Header("Cache-Control", "no-store")
   @ApiOkResponse({ standardSchema: CommentThreadSchema.array() })
@@ -70,6 +75,21 @@ export class CommentsController {
   }
 
   @Post()
+  @ApiOperation({ summary: "Создать ветку комментариев" })
+  @ApiErrorResponse(
+    HttpStatus.CONFLICT,
+    "Идентификатор ветки или сообщения уже занят",
+  )
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов")
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Требуется application/json",
+  )
   @UseGuards(
     AuthOriginGuard,
     AuthJsonGuard,
@@ -91,6 +111,18 @@ export class CommentsController {
   }
 
   @Post(":threadId/messages")
+  @ApiOperation({ summary: "Ответить в ветке" })
+  @ApiErrorResponse(HttpStatus.CONFLICT, "Идентификатор сообщения уже занят")
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов")
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Требуется application/json",
+  )
   @UseGuards(
     AuthOriginGuard,
     AuthJsonGuard,
@@ -113,6 +145,17 @@ export class CommentsController {
   }
 
   @Patch(":threadId")
+  @ApiOperation({ summary: "Изменить ветку комментариев" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов")
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Требуется application/json",
+  )
   @UseGuards(
     AuthOriginGuard,
     AuthJsonGuard,
@@ -135,6 +178,13 @@ export class CommentsController {
   }
 
   @Delete(":threadId")
+  @ApiOperation({ summary: "Удалить ветку комментариев" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов")
   @UseGuards(AuthOriginGuard, SessionGuard, ThrottlerGuard, BoardAccessGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
@@ -146,6 +196,17 @@ export class CommentsController {
   }
 
   @Patch(":threadId/messages/:messageId")
+  @ApiOperation({ summary: "Изменить сообщение" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов")
+  @ApiErrorResponse(
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    "Требуется application/json",
+  )
   @UseGuards(
     AuthOriginGuard,
     AuthJsonGuard,
@@ -169,6 +230,13 @@ export class CommentsController {
   }
 
   @Delete(":threadId/messages/:messageId")
+  @ApiOperation({ summary: "Удалить сообщение" })
+  @ApiErrorResponse(HttpStatus.BAD_REQUEST, "Некорректные параметры запроса")
+  @ApiErrorResponse(
+    HttpStatus.FORBIDDEN,
+    "Недостаточно прав или недопустимый источник",
+  )
+  @ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов")
   @UseGuards(AuthOriginGuard, SessionGuard, ThrottlerGuard, BoardAccessGuard)
   @Header("Cache-Control", "no-store")
   @ApiOkResponse({ standardSchema: CommentThreadSchema })

@@ -15,7 +15,7 @@
       "description": "Проверить код Oxlint с учётом типов"
     },
     "check-types": {
-      "dependsOn": ["^check-types"],
+      "dependsOn": ["^build"],
       "description": "Проверить типы TypeScript"
     },
     "dev": {

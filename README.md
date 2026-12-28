@@ -54,9 +54,9 @@
 
 Проверки приложений:
 
-- `pnpm --filter @tabula/web check-types`: `next typegen` и TypeScript.
+- `pnpm exec turbo run check-types --filter=@tabula/web`: `next typegen` и TypeScript.
 - `pnpm --filter @tabula/web lint:fsd`: границы FSD через Steiger.
-- `pnpm --filter @tabula/api check-types`: TypeScript бэкенда.
+- `pnpm exec turbo run check-types --filter=@tabula/api`: TypeScript бэкенда.
 - `pnpm test:api`: разовый прогон Vitest. База и доставка писем в тестах подменяются.
 
 Линт и форматирование настраиваются в корне репозитория
@@ -74,7 +74,7 @@
 - `pnpm lint`: Oxlint для всего репозитория, включая корневые файлы и скрипты.
 - `pnpm --filter @tabula/web lint` и `pnpm --filter @tabula/api lint`: те же правила для одного приложения. В пустых пакетах команды проверок добавляются вместе с исходниками.
 - `pnpm lint:fsd`: отдельная проверка архитектуры фронтенда; известные замечания к каркасу описаны в `docs/ai/README.md`.
-- `pnpm check-types`: проверка типов через Turborepo.
+- `pnpm check-types`: проверка типов через Turborepo; общие пакеты он собирает один раз до проверки.
 
 Oxlint, его движок проверки типов, Oxfmt и JS-плагин Turborepo установлены
 в корневом `package.json`. Их версии закреплены в catalog в

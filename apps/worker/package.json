@@ -6,7 +6,6 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/main.js",
-    "precheck-types": "tsc --project ../../packages/contracts",
     "check-types": "tsc --noEmit",
     "test": "vitest run"
   },
