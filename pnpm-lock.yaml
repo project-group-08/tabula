@@ -273,8 +273,8 @@ catalogs:
       specifier: 6.3.0
       version: 6.3.0
     apeiro:
-      specifier: 0.3.1
-      version: 0.3.1
+      specifier: 0.3.2
+      version: 0.3.2
     bullmq:
       specifier: 6.7.6
       version: 6.7.6
@@ -535,7 +535,7 @@ importers:
         version: 5.107.1(@types/react@19.2.18)(react@19.2.8)
       apeiro:
         specifier: 'catalog:'
-        version: 0.3.1(react@19.2.8)(socket.io-client@4.8.4)(socket.io@4.8.4)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
+        version: 0.3.2(react@19.2.8)(socket.io-client@4.8.4)(socket.io@4.8.4)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -3185,8 +3185,8 @@ packages:
     resolution: {integrity: sha512-KwIVkfFfJSSzBmZhDGuTmkhWqTdyB5oNVzzznBJbBZ5bZtHiqSrcugRF0RKJKT4Ss3d7ZrcjnlFVDlQNmtWfWw==}
     engines: {node: '>=14'}
 
-  apeiro@0.3.1:
-    resolution: {integrity: sha512-scx3mLV0yYVL9UBouhJo6I3/Vzo1XMZ69RacBFgxMailBK9UqZ+H4Ddp4x6O/iALcQlrctikmY+n5JK5mLlakw==}
+  apeiro@0.3.2:
+    resolution: {integrity: sha512-Te8vZ+3z5smG2Qaph/s6aA0AwnRU8VKY+PS/l2FZpTaMDVRo4kkfnM9IhThufD9Jb8LzKwqObl32EMsNOxtxQQ==}
     engines: {node: '>=18'}
     peerDependencies:
       react: ^18.2.0 || ^19.0.0
@@ -7471,7 +7471,7 @@ snapshots:
 
   ansis@4.5.0: {}
 
-  apeiro@0.3.1(react@19.2.8)(socket.io-client@4.8.4)(socket.io@4.8.4)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33):
+  apeiro@0.3.2(react@19.2.8)(socket.io-client@4.8.4)(socket.io@4.8.4)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33):
     dependencies:
       '@mapbox/tiny-sdf': 2.3.0
     optionalDependencies:

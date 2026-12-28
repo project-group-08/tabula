@@ -70,7 +70,7 @@ catalog:
 
   # Синхронизация и документ доски.
   "@socket.io/redis-streams-adapter": 0.3.1
-  "apeiro": 0.3.1
+  "apeiro": 0.3.2
   "socket.io": 4.8.4
   "socket.io-client": 4.8.4
   "y-protocols": 1.0.7
@@ -104,7 +104,7 @@ minimumReleaseAgeExclude:
   - "@oxlint-tsgolint/win32-x64@7.0.2007"
   - msw@3.0.6
   - oxlint-tsgolint@7.0.2007
-  - apeiro@0.3.1
+  - apeiro@0.3.2
 
 # Oxlint исполняет плагин сам: его peer-зависимость от ESLint не нужна.
 overrides:

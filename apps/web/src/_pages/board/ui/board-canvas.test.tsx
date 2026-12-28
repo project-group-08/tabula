@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react";
+import type { BoardProps } from "apeiro/react";
 import { expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/shared/ui/toast";
@@ -8,14 +9,17 @@ import { BoardUiProvider } from "../model/board-ui";
 import { closeLiveDocument, openLiveDocument } from "../model/live-document";
 import { BoardCanvas } from "./board-canvas";
 
-const capture = vi.hoisted(() => vi.fn<(key: readonly unknown[]) => void>());
-vi.mock("apeiro/react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("apeiro/react")>()),
-  Board({ collaboration }: { collaboration: { key: readonly unknown[] } }) {
-    capture(collaboration.key);
-    return null;
-  },
-}));
+const capture = vi.hoisted(() => vi.fn<(key?: readonly unknown[]) => void>());
+vi.mock("apeiro/react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("apeiro/react")>();
+  return {
+    ...actual,
+    Board(props: BoardProps) {
+      capture(actual.Board(props).props.collaboration?.key);
+      return null;
+    },
+  };
+});
 vi.mock("@/shared/lib/theme", () => ({ useTheme: () => ({ theme: "light" }) }));
 
 it("сохраняет ключ подключения при обновлении имени и меняет его для нового документа", () => {
