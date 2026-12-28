@@ -26,6 +26,7 @@ import {
   appOrigin,
   boardId,
   guestCookie,
+  guestId,
   mockDatabase,
   ownerId,
   sessionCookie,
@@ -294,11 +295,17 @@ it("пишет правки, пришедшие во время записи в 
 });
 
 it("пересылает присутствие с именем из сессии и не даёт писать его за другого", async () => {
-  await start();
+  const { app } = await start();
   const first = await join();
   const second = await join();
   const own = new Awareness(first.document);
   onTestFinished(() => own.destroy());
+  const checks = vi.spyOn(app.get(BoardsService), "getSocketAccess");
+  own.setLocalState({ "apeiro:board": { cursor: { x: 0, y: 0 } } });
+  first.socket.emit(
+    "apeiro:awareness",
+    encodeAwarenessUpdate(own, [first.document.clientID]),
+  );
   // Клиент пытается назваться чужим именем и цветом.
   own.setLocalState({
     "apeiro:board": {
@@ -316,6 +323,7 @@ it("пересылает присутствие с именем из сесси�
   const peers = new Awareness(second.document);
   onTestFinished(() => peers.destroy());
   applyAwarenessUpdate(peers, new Uint8Array(await received), "remote");
+  expect(checks).toHaveBeenCalledTimes(1);
   expect(peers.getStates().get(first.document.clientID)).toEqual({
     "apeiro:board": {
       user: {
@@ -737,6 +745,27 @@ it("отключает сокет, у которого копится слишк
 
   await expect(closed).resolves.toBe("Слишком много изменений");
   await vi.waitFor(() => expect(socket.connected).toBe(false));
+});
+
+it("учитывает понижение роли за время загрузки состояния синхронизации", async () => {
+  const db = mockDatabase(ownerId, "editor");
+  const store = new InMemoryBoardDocumentStore();
+  app = await setupBoardApp(db, store);
+  await join();
+  const guest = await connect(guestCookie);
+  const offline = new Y.Doc();
+  offline.getMap("apeiro:elements").set("sticky", "Правка");
+  const rooms = app.get(BoardRoomsService);
+  const synchronize = rooms.syncClient.bind(rooms);
+  vi.spyOn(rooms, "syncClient").mockImplementationOnce((...args) => {
+    db.members.set(guestId, "viewer");
+    return synchronize(...args);
+  });
+  await expect(sync(guest, offline)).resolves.toMatchObject({ ok: false });
+  expect(store.journal).toHaveLength(0);
+  expect(
+    (await rooms.open(boardId)).document.getMap("apeiro:elements").size,
+  ).toBe(0);
 });
 
 it("не шлёт правки доски, пока повторно проверяет доступ", async () => {

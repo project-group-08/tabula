@@ -4,6 +4,7 @@ import { CommentThreadSchema } from "@tabula/contracts/http/comments";
 import { BOARD_EVENTS_NAMESPACE } from "@tabula/contracts/ws";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { SessionLinks } from "../src/modules/auth/session-links.js";
 import {
   appOrigin,
   boardId,
@@ -52,6 +53,20 @@ function createThread(cookie = sessionCookie, id = randomUUID()) {
     cookie,
   );
 }
+
+it("не создаёт комментарий после отзыва ссылки между guard и записью", async () => {
+  const db = mockDatabase();
+  const withLinks = {
+    ...db,
+    shareLink: { findUnique: async () => ({ role: "viewer" }) },
+  };
+  app = await setupBoardApp(withLinks);
+  vi.spyOn(app.get(SessionLinks), "get")
+    .mockResolvedValueOnce(randomUUID())
+    .mockResolvedValue(null);
+  expect((await createThread(guestCookie)).status).toBe(404);
+  expect(db.commentThread.create).not.toHaveBeenCalled();
+});
 
 it("создаёт ветку и сообщает о ней подписчикам", async () => {
   app = await setupBoardApp(mockDatabase());

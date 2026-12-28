@@ -48,6 +48,7 @@ export abstract class BoardDocumentStore {
     snapshot: Uint8Array,
     editors: readonly VersionEditor[],
     notAfter?: Date,
+    transaction?: Prisma.TransactionClient,
   ): Promise<boolean>;
 
   abstract listVersions(
@@ -164,8 +165,9 @@ export class PrismaBoardDocumentStore extends BoardDocumentStore {
     snapshot: Uint8Array,
     editors: readonly VersionEditor[],
     notAfter?: Date,
+    transaction?: Prisma.TransactionClient,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const save = async (tx: Prisma.TransactionClient) => {
       if (notAfter) {
         await tx.$queryRaw`SELECT id FROM boards WHERE id = ${boardId}::uuid FOR UPDATE`;
         const newer = await tx.boardVersion.findFirst({
@@ -193,7 +195,8 @@ export class PrismaBoardDocumentStore extends BoardDocumentStore {
         },
       });
       return true;
-    });
+    };
+    return transaction ? save(transaction) : this.prisma.$transaction(save);
   }
 
   async listVersions(

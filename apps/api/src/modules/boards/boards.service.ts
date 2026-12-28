@@ -107,9 +107,21 @@ export class BoardsService {
   }
 
   withEditAccess<T>(
-    { user, board, sessionId }: BoardAccess,
+    access: BoardAccess,
     source: "permanent" | "effective",
     write: (tx: Prisma.TransactionClient) => Promise<T>,
+  ) {
+    return this.withBoardAccess(access, source, (tx, role) => {
+      if (!canEditBoard(role))
+        throw new ForbiddenException("Недостаточно прав на доске");
+      return write(tx);
+    });
+  }
+
+  withBoardAccess<T>(
+    { user, board, sessionId }: BoardAccess,
+    source: "permanent" | "effective",
+    write: (tx: Prisma.TransactionClient, role: BoardRole) => Promise<T>,
   ) {
     return this.prisma.$transaction(async (tx) => {
       if (!sessionId) throw new UnauthorizedException();
@@ -140,9 +152,7 @@ export class BoardsService {
       );
       if (current.board.workspace_id !== board.workspace_id)
         throw boardNotFound();
-      if (!canEditBoard(current.role))
-        throw new ForbiddenException("Недостаточно прав на доске");
-      return write(tx);
+      return write(tx, current.role);
     });
   }
 

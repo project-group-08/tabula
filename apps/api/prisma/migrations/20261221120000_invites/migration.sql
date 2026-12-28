@@ -42,6 +42,9 @@ DECLARE
   wid uuid;
   bid uuid;
 BEGIN
+  -- Обе таблицы влияют на одну роль. В READ COMMITTED следующий запрос
+  -- увидит результат параллельного изменения после освобождения блокировки.
+  PERFORM pg_advisory_xact_lock(39001, OLD.user_id);
   IF TG_TABLE_NAME = 'workspace_members' THEN
     wid := OLD.workspace_id;
     UPDATE invitations i SET revoked_at = now() AT TIME ZONE 'UTC'

@@ -18,7 +18,7 @@ import type {
 import { toUserSummary } from "../../common/user-summary.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
-import type { BoardAccess } from "../boards/boards.service.js";
+import { type BoardAccess, BoardsService } from "../boards/boards.service.js";
 import { BoardEventsService } from "../boards/events/board-events.service.js";
 
 const author = { select: { id: true, username: true } } as const;
@@ -38,7 +38,18 @@ export class CommentsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(BoardEventsService) private readonly events: BoardEventsService,
+    @Inject(BoardsService) private readonly boards: BoardsService,
   ) {}
+
+  private write<T>(
+    access: BoardAccess,
+    run: (tx: Prisma.TransactionClient, role: BoardRole) => Promise<T>,
+  ) {
+    // У временного участника даже право комментировать зависит от живой ссылки.
+    if (access.role !== access.permanentRole)
+      return this.boards.withBoardAccess(access, "effective", run);
+    return this.prisma.$transaction((tx) => run(tx, access.role));
+  }
 
   async list({ board }: BoardAccess): Promise<CommentThread[]> {
     const threads = await this.prisma.commentThread.findMany({
@@ -50,9 +61,10 @@ export class CommentsService {
   }
 
   async create(
-    { board, user, role }: BoardAccess,
+    access: BoardAccess,
     body: CreateCommentThread,
   ): Promise<CommentThread> {
+    const { board, user, role } = access;
     await this.requireCommentPermission(role);
     const existing = await this.findThread(body.id);
     if (existing) {
@@ -61,24 +73,27 @@ export class CommentsService {
     }
 
     try {
-      await this.prisma.commentThread.create({
-        data: {
-          id: body.id,
-          board_id: board.id,
-          element_id: body.anchor.elementId,
-          dx: body.anchor.dx,
-          dy: body.anchor.dy,
-          x: body.anchor.x,
-          y: body.anchor.y,
-          created_by: user.id,
-          messages: {
-            create: {
-              id: body.messageId,
-              author_id: user.id,
-              text: body.text,
+      await this.write(access, async (tx, current) => {
+        if (role !== current) await this.requireCommentPermission(current, tx);
+        await tx.commentThread.create({
+          data: {
+            id: body.id,
+            board_id: board.id,
+            element_id: body.anchor.elementId,
+            dx: body.anchor.dx,
+            dy: body.anchor.dy,
+            x: body.anchor.x,
+            y: body.anchor.y,
+            created_by: user.id,
+            messages: {
+              create: {
+                id: body.messageId,
+                author_id: user.id,
+                text: body.text,
+              },
             },
           },
-        },
+        });
       });
     } catch (error) {
       if (
@@ -97,11 +112,12 @@ export class CommentsService {
   }
 
   async update(
-    { board, user, role }: BoardAccess,
+    access: BoardAccess,
     threadId: string,
     body: UpdateCommentThread,
   ): Promise<CommentThread> {
-    await this.prisma.$transaction(async (tx) => {
+    const { board, user } = access;
+    await this.write(access, async (tx, role) => {
       const thread = await this.lockThread(tx, board.id, threadId, "UPDATE");
 
       if (!canEditBoard(role) && thread.created_by !== user.id) {
@@ -150,7 +166,8 @@ export class CommentsService {
     return this.publish(board.id, threadId);
   }
 
-  async deleteThread({ board, user }: BoardAccess, threadId: string) {
+  async deleteThread(access: BoardAccess, threadId: string) {
+    const { board, user } = access;
     const thread = await this.findThread(threadId);
 
     if (!thread || thread.board_id !== board.id) {
@@ -160,9 +177,11 @@ export class CommentsService {
       throw new ForbiddenException("Удалить можно только свою ветку");
     }
 
-    const { count } = await this.prisma.commentThread.deleteMany({
-      where: { id: thread.id },
-    });
+    const { count } = await this.write(access, (tx) =>
+      tx.commentThread.deleteMany({
+        where: { id: thread.id },
+      }),
+    );
 
     if (count > 0) {
       this.events.emit(board.id, "comment:deleted", {
@@ -173,69 +192,67 @@ export class CommentsService {
   }
 
   async reply(
-    { board, user, role }: BoardAccess,
+    access: BoardAccess,
     threadId: string,
     body: CreateCommentMessage,
   ): Promise<CommentThread> {
+    const { board, user, role } = access;
     await this.requireCommentPermission(role);
-    await this.prisma
-      .$transaction(async (tx) => {
-        const thread = await this.lockThread(tx, board.id, threadId, "UPDATE");
-        if (hasMessage(thread, body.id)) {
-          return;
-        }
+    await this.write(access, async (tx, current) => {
+      if (role !== current) await this.requireCommentPermission(current, tx);
+      const thread = await this.lockThread(tx, board.id, threadId, "UPDATE");
+      if (hasMessage(thread, body.id)) {
+        return;
+      }
 
-        if (
-          body.replyToId !== undefined &&
-          !hasMessage(thread, body.replyToId)
-        ) {
-          throw new BadRequestException(
-            "Ответить можно только на сообщение этой ветки",
-          );
-        }
+      if (body.replyToId !== undefined && !hasMessage(thread, body.replyToId)) {
+        throw new BadRequestException(
+          "Ответить можно только на сообщение этой ветки",
+        );
+      }
 
-        await tx.commentMessage.create({
-          data: {
-            id: body.id,
-            thread_id: thread.id,
-            author_id: user.id,
-            text: body.text,
-            reply_to_id: body.replyToId ?? null,
-          },
-        });
-      })
-      .catch(async (error: unknown) => {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === "P2003"
-        ) {
-          await this.requireThread(board.id, threadId);
-          throw new BadRequestException(
-            "Ответить можно только на сообщение этой ветки",
-          );
-        }
-        if (
-          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-          error.code !== "P2002"
-        ) {
-          throw error;
-        }
-
-        const current = await this.requireThread(board.id, threadId);
-        if (!hasMessage(current, body.id)) {
-          throw new ConflictException("Сообщение с таким id уже есть");
-        }
+      await tx.commentMessage.create({
+        data: {
+          id: body.id,
+          thread_id: thread.id,
+          author_id: user.id,
+          text: body.text,
+          reply_to_id: body.replyToId ?? null,
+        },
       });
+    }).catch(async (error: unknown) => {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2003"
+      ) {
+        await this.requireThread(board.id, threadId);
+        throw new BadRequestException(
+          "Ответить можно только на сообщение этой ветки",
+        );
+      }
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== "P2002"
+      ) {
+        throw error;
+      }
+
+      const current = await this.requireThread(board.id, threadId);
+      if (!hasMessage(current, body.id)) {
+        throw new ConflictException("Сообщение с таким id уже есть");
+      }
+    });
     return this.publish(board.id, threadId);
   }
 
   async editMessage(
-    { board, user }: BoardAccess,
+    access: BoardAccess,
     threadId: string,
     messageId: string,
     body: UpdateCommentMessage,
   ): Promise<CommentThread> {
-    await this.prisma.$transaction(async (tx) => {
+    const { board, user } = access;
+    await this.write(access, async (tx) => {
       const thread = await this.lockThread(tx, board.id, threadId, "UPDATE");
       const message = ownMessage(thread, messageId, user.id);
 
@@ -262,11 +279,12 @@ export class CommentsService {
   }
 
   async deleteMessage(
-    { board, user }: BoardAccess,
+    access: BoardAccess,
     threadId: string,
     messageId: string,
   ): Promise<CommentThread> {
-    await this.prisma.$transaction(async (tx) => {
+    const { board, user } = access;
+    await this.write(access, async (tx) => {
       const thread = await this.lockThread(tx, board.id, threadId, "UPDATE");
       if (!hasMessage(thread, messageId)) {
         return;
@@ -286,8 +304,11 @@ export class CommentsService {
     return this.publish(board.id, threadId);
   }
 
-  private async requireCommentPermission(role: BoardRole) {
-    const granted = await this.prisma.rolePermission.findUnique({
+  private async requireCommentPermission(
+    role: BoardRole,
+    tx: Prisma.TransactionClient = this.prisma,
+  ) {
+    const granted = await tx.rolePermission.findUnique({
       where: {
         role_code_permission_code: {
           role_code: role,

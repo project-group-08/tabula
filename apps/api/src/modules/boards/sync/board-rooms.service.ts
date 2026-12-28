@@ -206,11 +206,16 @@ export class BoardRoomsService {
   async syncClient(
     room: BoardRoom,
     update: Uint8Array,
-    role: BoardRole,
+    checkAccess: () => Promise<BoardRole>,
     origin: BoardSocket,
   ): Promise<BoardState> {
     await this.catchUpFromDatabase(room);
+    // Пока читали журнал, ссылка могла измениться. До проверки сокет остаётся в pending.
+    const role = await checkAccess();
+    if (!origin.connected || room.closed)
+      throw new BoardSyncError("Доска недоступна");
     this.applyClientUpdate(room, update, role, origin);
+    await origin.leave(room.pendingRoom);
     let state: Uint8Array | undefined;
     await room.enqueue(async () => {
       state = Y.encodeStateAsUpdate(room.document);
@@ -254,30 +259,51 @@ export class BoardRoomsService {
       }
       let tooLarge = false;
       let applied = false;
+      let committed = false;
       let denied: HttpException | undefined;
       await room.enqueue(async () => {
         tooLarge = this.restoreExceedsLimit(room, version.snapshot);
         if (tooLarge) {
           return;
         }
-        await this.saveVersion(room);
+        await this.catchUpFromDatabase(room);
+        await this.writeUnsaved(room);
+        const editors = room.takeEdits();
         try {
           const publish = await withAccess(async (tx) => {
             if (room.closed) return;
+            // Снимок и восстановление должны фиксироваться или откатываться вместе.
+            await this.store.saveVersion(
+              boardId,
+              Y.encodeStateAsUpdate(room.document),
+              editors,
+              undefined,
+              tx,
+            );
             tooLarge = this.restoreExceedsLimit(room, version.snapshot);
-            if (tooLarge) return;
+            if (tooLarge)
+              throw new ConflictException(
+                "После восстановления доска будет слишком большой",
+              );
             const origin: RestoreOrigin = { restoredBy: restoredBy.id };
             applied = true;
             restoreDocument(room.document, version.snapshot, origin);
             return this.persistBatch(room, tx);
           });
           // Остальные участники видят восстановление только после COMMIT.
+          if (applied) {
+            committed = true;
+            room.lastVersionAt = Date.now();
+            this.events.emit(boardId, "board:version-created", { boardId });
+          }
           publish?.();
           if (applied) await this.compactIfNeeded(room);
         } catch (error) {
           // Отказ одному редактору не должен закрыть комнату для всех.
           if (applied || !(error instanceof HttpException)) throw error;
           denied = error;
+        } finally {
+          if (!applied) room.returnEdits(editors);
         }
       });
 
@@ -285,7 +311,7 @@ export class BoardRoomsService {
         this.releaseIfEmpty(room);
         throw denied;
       }
-      if (room.closed) {
+      if (room.closed && !committed) {
         if (applied) {
           break;
         }
@@ -322,9 +348,10 @@ export class BoardRoomsService {
     boardIds: string[],
     resolve: ResolveSocketRole,
     userId?: number,
+    local = false,
   ) {
     if (!this.server || !boardIds.length) return;
-    const sockets = await this.server
+    const sockets = await (local ? this.server.local : this.server)
       .in(boardIds.map(boardChannel))
       .fetchSockets();
     for (const socket of sockets) {
@@ -333,7 +360,12 @@ export class BoardRoomsService {
         socket.rooms.has(boardChannel(boardId)),
       );
       if (id && !(await resolve(socket.data, id))) {
-        socket.emit("apeiro:error", "Доступ к доске закрыт");
+        socket.emit(
+          "apeiro:error",
+          local
+            ? "Не удалось проверить доступ к доске"
+            : "Доступ к доске закрыт",
+        );
         socket.disconnect(false);
       }
     }
@@ -349,6 +381,12 @@ export class BoardRoomsService {
 
   disconnectUnverified(snapshot: string) {
     const sockets = this.server?.in(snapshot);
+    sockets?.emit("apeiro:error", "Не удалось проверить доступ к доске");
+    sockets?.disconnectSockets(false);
+  }
+
+  disconnectLocal(boardId: string) {
+    const sockets = this.server?.local.in(boardChannel(boardId));
     sockets?.emit("apeiro:error", "Не удалось проверить доступ к доске");
     sockets?.disconnectSockets(false);
   }

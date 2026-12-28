@@ -40,6 +40,7 @@ export class BoardConnection {
   private pendingUpdates: Uint8Array[] = [];
   private pendingBytes = 0;
   private heldAwareness: Uint8Array | undefined;
+  private awarenessTimer: ReturnType<typeof setTimeout> | undefined;
   private accessTimer: ReturnType<typeof setInterval> | undefined;
   private readonly updateLimiter = new RateLimiter(
     UPDATES_PER_SECOND,
@@ -77,6 +78,7 @@ export class BoardConnection {
     this.socket.on("disconnect", () => {
       this.closed = true;
       clearInterval(this.accessTimer);
+      clearTimeout(this.awarenessTimer);
       if (this.room) {
         this.rooms.leave(this.room, this.socket, this.clientId);
       }
@@ -135,16 +137,17 @@ export class BoardConnection {
         await this.socket.join(
           entered ? [room.channel, room.pendingRoom] : room.channel,
         );
-        const access = await this.boards.getSocketAccess(
-          this.socket.data,
-          roomId,
-        );
-        await this.socket.leave(room.pendingRoom);
-        this.role = access.role;
         const state = await this.rooms.syncClient(
           room,
           update,
-          this.role,
+          async () => {
+            const access = await this.boards.getSocketAccess(
+              this.socket.data,
+              roomId,
+            );
+            this.role = access.role;
+            return access.role;
+          },
           this.socket,
         );
         reply({ ok: true, ...state });
@@ -231,7 +234,13 @@ export class BoardConnection {
       return;
     }
     this.heldAwareness = update;
-    this.recheckAccessInBackground(room.boardId);
+    // Проверяем только последнее положение за кадр, без кеширования роли.
+    if (!this.awarenessTimer && !this.accessCheck) {
+      this.awarenessTimer = setTimeout(() => {
+        this.awarenessTimer = undefined;
+        if (this.heldAwareness) this.recheckAccessInBackground(room.boardId);
+      }, 50);
+    }
   }
 
   private publishAwareness(room: BoardRoom, raw: Uint8Array) {
