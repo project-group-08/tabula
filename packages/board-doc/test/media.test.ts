@@ -25,7 +25,14 @@ it("меняет только заданные адреса и сохраняе�
   const document = boardWithMedia();
   const before = document.getMap("apeiro:elements").toJSON();
 
-  replaceMediaSources(document, new Map([["/a", "/copy"]]));
+  const origins: unknown[] = [];
+  document.on("afterTransaction", ({ origin }: Y.Transaction) =>
+    origins.push(origin),
+  );
+
+  replaceMediaSources(document, new Map([["/a", "/copy"]]), "copy");
+
+  expect(origins).toEqual(["copy"]);
 
   expect(document.getMap("apeiro:elements").toJSON()).toEqual({
     ...before,

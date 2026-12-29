@@ -407,7 +407,7 @@ export class BoardsService {
       if (replacements.size === 0) {
         return { state, assetIds };
       }
-      replaceMediaSources(document, replacements);
+      replaceMediaSources(document, replacements, null);
       return { state: Y.encodeStateAsUpdate(document), assetIds };
     } finally {
       document.destroy();
@@ -419,19 +419,20 @@ export class BoardsService {
     boardId: string,
     sources: Iterable<string>,
   ) {
-    const links = new Map<string, { boardId: string; sources: string[] }>();
+    const fileIds = new Set<string>();
+    const links = new Map<string, string[]>();
     for (const source of sources) {
       const [, owner, id] = FILE_URL.exec(source.toLowerCase()) ?? [];
       if (!owner || !id) continue;
-      const link = links.get(id);
-      if (!link) links.set(id, { boardId: owner, sources: [source] });
-      else if (link.boardId === owner) link.sources.push(source);
+      fileIds.add(id);
+      const key = `${owner}/${id}`;
+      links.set(key, [...(links.get(key) ?? []), source]);
     }
-    if (links.size === 0) return [];
+    if (fileIds.size === 0) return [];
 
     const assets = await this.prisma.asset.findMany({
       where: {
-        id: { in: [...links.keys()] },
+        id: { in: [...fileIds] },
         status: "ready",
         deleted_at: null,
       },
@@ -439,20 +440,21 @@ export class BoardsService {
     const readable = new Map([[boardId, true]]);
     const files: ((typeof assets)[number] & { sources: string[] })[] = [];
     for (const asset of assets) {
-      const link = links.get(asset.id);
-      if (!link || asset.board_id !== link.boardId) continue;
-      let allowed = readable.get(link.boardId);
+      const owner = asset.board_id;
+      const matching = links.get(`${owner}/${asset.id}`);
+      if (!owner || !matching) continue;
+      let allowed = readable.get(owner);
       if (allowed === undefined) {
-        allowed = await this.getAccess(user, link.boardId).then(
+        allowed = await this.getAccess(user, owner).then(
           () => true,
           (error: unknown) => {
             if (error instanceof NotFoundException) return false;
             throw error;
           },
         );
-        readable.set(link.boardId, allowed);
+        readable.set(owner, allowed);
       }
-      if (allowed) files.push({ ...asset, sources: link.sources });
+      if (allowed) files.push({ ...asset, sources: matching });
     }
     return files;
   }

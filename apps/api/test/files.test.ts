@@ -661,6 +661,19 @@ it.each([
   expect(database.assets.size).toBe(copied ? 2 : 1);
 });
 
+it("копирует файл, даже если первой идёт ссылка на него с чужим id доски", async () => {
+  const { database, store, image, copy } = await setupCopy();
+  const wrong = `/api/boards/${randomUUID()}/files/${image.id}`;
+  store.snapshot = snapshotWithMedia(wrong, image.url);
+  const id = randomUUID();
+
+  expect((await copy(id)).status).toBe(201);
+
+  const sources = copiedSources(database.boards.get(id)!.snapshot!);
+  expect(sources[0]).toBe(wrong);
+  expect(sources[1]).toMatch(new RegExp(`^/api/boards/${id}/files/`));
+});
+
 it("не создаёт копию при сбое хранилища, а повтор проходит", async () => {
   const { app, database, store, image, copy } = await setupCopy();
   store.snapshot = snapshotWithMedia(image.url);

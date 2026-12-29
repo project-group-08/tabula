@@ -13,6 +13,7 @@ export function mediaSources(document: Y.Doc): Set<string> {
 export function replaceMediaSources(
   document: Y.Doc,
   replacements: ReadonlyMap<string, string>,
+  origin: unknown,
 ) {
   document.transact(() => {
     for (const { element, media } of mediaElements(document)) {
@@ -21,7 +22,7 @@ export function replaceMediaSources(
         element.set("media", { ...media, source });
       }
     }
-  });
+  }, origin);
 }
 
 function mediaElements(document: Y.Doc) {
