@@ -49,7 +49,9 @@ it("сохраняет ключ подключения при обновлени
   try {
     const { rerender } = render(view(first, "Участник"));
     const key = capture.mock.lastCall?.[0];
-    expect(key).toBeDefined();
+    // В dev ссылка на фабрику стабильна, но минификатор может встроить её в рендер.
+    // Строковый идентификатор адаптера сохраняет значение и после минификации.
+    expect(key?.[0]).toBeTypeOf("string");
     rerender(view(first, "Анна"));
     const next = capture.mock.lastCall?.[0];
     expect(next).toHaveLength(key?.length ?? 0);
