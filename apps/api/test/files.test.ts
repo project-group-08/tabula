@@ -191,11 +191,11 @@ it("отклоняет APNG, повреждённый PNG и превышени�
   expect(storage).not.toHaveBeenCalled();
 });
 
-it("освобождает очередь после ошибки и отклоняет шестую одновременную загрузку", async () => {
+it("принимает две загрузки и восемь в очередь, отклоняет одиннадцатую и освобождает место после ошибки", async () => {
   app = await setupBoardApp(mockDatabase());
   const service = app.get(BoardImageService);
   const { storageDir } = app;
-  const files = Array.from({ length: 6 }, (_, id) => ({
+  const files = Array.from({ length: 11 }, (_, id) => ({
     path: join(storageDir, String(id)),
     originalname: "file.png",
     mimetype: "image/png",
@@ -213,17 +213,17 @@ it("освобождает очередь после ошибки и откло�
     status: "rejected",
     reason: { status: 415 },
   });
-  expect(results[5]).toMatchObject({
+  expect(results[10]).toMatchObject({
     status: "rejected",
     reason: { status: 429 },
   });
-  for (const result of results.slice(1, 5)) {
+  for (const result of results.slice(1, 10)) {
     expect(result).toMatchObject({
       status: "fulfilled",
       value: { mimetype: "image/webp" },
     });
   }
-  await expect(service.prepare(files[5]!)).resolves.toMatchObject({
+  await expect(service.prepare(files[10]!)).resolves.toMatchObject({
     mimetype: "image/webp",
   });
 });

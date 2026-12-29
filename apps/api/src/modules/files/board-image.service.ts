@@ -17,7 +17,8 @@ import sharp from "sharp";
 import type { UploadedFile } from "./files.service.js";
 
 const MAX_SIDE = 2000;
-const MAX_WAITING = 4;
+const MAX_ACTIVE = 2;
+const MAX_WAITING = 8;
 
 // Sharp читает APNG как статичный PNG. Ищем заголовок блока, а не совпадение внутри данных.
 function isAnimatedPng(source: Buffer) {
@@ -67,12 +68,12 @@ async function encode(source: Buffer) {
 
 @Injectable()
 export class BoardImageService {
-  private busy = false;
+  private active = 0;
   private readonly waiting: Array<() => void> = [];
 
   async prepare(file: UploadedFile) {
     // В очереди остаются только пути к файлам, чтобы не держать несколько исходников в памяти.
-    if (this.busy) {
+    if (this.active >= MAX_ACTIVE) {
       if (this.waiting.length >= MAX_WAITING) {
         throw new HttpException(
           "Слишком много загрузок",
@@ -80,8 +81,9 @@ export class BoardImageService {
         );
       }
       await new Promise<void>((resolve) => this.waiting.push(resolve));
+    } else {
+      this.active++;
     }
-    this.busy = true;
     try {
       const source = await readFile(file.path);
       if (file.mimetype === "image/png" && isAnimatedPng(source)) {
@@ -97,8 +99,9 @@ export class BoardImageService {
       return { ...file, mimetype: "image/webp" as const, size: webp.length };
     } finally {
       const next = this.waiting.shift();
+      // Передаём занятое место следующему файлу, чтобы новая загрузка не обошла очередь.
       if (next) next();
-      else this.busy = false;
+      else this.active--;
     }
   }
 }
