@@ -1,9 +1,12 @@
-import { readdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { FILE_MAX_SIZE } from "@tabula/contracts/common";
+import { BoardSchema } from "@tabula/contracts/http/boards";
 import { BoardFileSchema } from "@tabula/contracts/http/files";
 import { afterEach, expect, it, vi } from "vitest";
+import * as Y from "yjs";
 
 import { AssetsService } from "../src/modules/files/assets.service.js";
 import { FileStorage } from "../src/modules/files/file-storage.js";
@@ -12,6 +15,7 @@ import {
   boardId,
   guestCookie,
   guestId,
+  InMemoryBoardDocumentStore,
   mockDatabase,
   ownerId,
   sessionCookie,
@@ -541,4 +545,161 @@ it("отвечает 404 на файл, которого нет на этой д
   );
 
   expect(response.status).toBe(404);
+});
+
+function snapshotWithMedia(...sources: string[]) {
+  const document = new Y.Doc();
+  for (const [index, source] of sources.entries()) {
+    const element = new Y.Map<unknown>([["media", { source, name: "file" }]]);
+    document.getMap("apeiro:elements").set(String(index), element);
+  }
+  return Y.encodeStateAsUpdate(document);
+}
+
+function copiedSources(snapshot: Uint8Array) {
+  const document = new Y.Doc();
+  Y.applyUpdate(document, snapshot);
+  const elements =
+    document.getMap<Y.Map<{ source: string }>>("apeiro:elements");
+  return [...elements.keys()]
+    .sort()
+    .map((key) => elements.get(key)?.get("media")?.source);
+}
+
+async function setupCopy() {
+  const database = mockDatabase();
+  const store = new InMemoryBoardDocumentStore();
+  const current = await setupBoardApp(database, store);
+  app = current;
+  const image = BoardFileSchema.parse(
+    await (await upload(current.url, png, "image/png")).json(),
+  );
+  const send = (path: string, method: string, body?: unknown) =>
+    fetch(`${current.url}${path}`, {
+      method,
+      headers: {
+        Origin: appOrigin,
+        Cookie: sessionCookie,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const copy = (id: string) => send(`/boards/${boardId}/copy`, "POST", { id });
+  return { app: current, database, store, image, send, copy };
+}
+
+it("копия доски получает свои файлы и переживает удаление исходной", async () => {
+  const { app, database, store, image, send, copy } = await setupCopy();
+  const audio = BoardFileSchema.parse(
+    await (await upload(app.url, mp3, "audio/mpeg")).json(),
+  );
+  const external = "https://example.test/a.png";
+  const malformed = `/api/boards/${boardId}/files/${"-".repeat(36)}`;
+  store.snapshot = snapshotWithMedia(
+    image.url,
+    image.url,
+    audio.url,
+    external,
+    malformed,
+  );
+  const id = randomUUID();
+
+  const response = await copy(id);
+  const repeated = await copy(id);
+
+  expect(BoardSchema.parse(await response.json()).id).toBe(id);
+  expect(repeated.status).toBe(201);
+  expect(database.assets.size).toBe(4);
+  const sources = copiedSources(database.boards.get(id)!.snapshot!);
+  expect(sources[0]).toMatch(new RegExp(`^/api/boards/${id}/files/`));
+  expect(sources[1]).toBe(sources[0]);
+  expect(sources[2]).toMatch(new RegExp(`^/api/boards/${id}/files/`));
+  expect(sources.slice(3)).toEqual([external, malformed]);
+
+  expect((await send(`/boards/${boardId}`, "DELETE")).status).toBe(204);
+  expect((await send(`/boards/${boardId}/permanent`, "DELETE")).status).toBe(
+    204,
+  );
+  await app.get(AssetsService).sweep();
+
+  for (const [source, content] of [
+    [sources[0], png],
+    [sources[2], mp3],
+  ] as const) {
+    const file = await fetch(`${app.origin}${source}`, {
+      headers: { Cookie: sessionCookie },
+    });
+    expect(file.status).toBe(200);
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(content);
+  }
+});
+
+it.each([
+  ["копирует файл другой доски, если она доступна", workspaceId, true],
+  ["не копирует файл чужой доски", randomUUID(), false],
+])("%s", async (_, otherWorkspaceId, copied) => {
+  const { database, store, image, copy } = await setupCopy();
+  const otherId = randomUUID();
+  database.boards.set(otherId, {
+    ...database.boards.get(boardId)!,
+    id: otherId,
+    workspace_id: otherWorkspaceId,
+    created_by: guestId,
+  });
+  database.assets.set(image.id, {
+    ...database.assets.get(image.id)!,
+    board_id: otherId,
+  });
+  const source = `/api/boards/${otherId}/files/${image.id}`;
+  store.snapshot = snapshotWithMedia(source);
+  const id = randomUUID();
+
+  expect((await copy(id)).status).toBe(201);
+
+  const [result] = copiedSources(database.boards.get(id)!.snapshot!);
+  expect(result?.startsWith(`/api/boards/${id}/`)).toBe(copied);
+  expect(database.assets.size).toBe(copied ? 2 : 1);
+});
+
+it("не создаёт копию при сбое хранилища, а повтор проходит", async () => {
+  const { app, database, store, image, copy } = await setupCopy();
+  store.snapshot = snapshotWithMedia(image.url);
+  vi.spyOn(app.get(FileStorage), "copy").mockRejectedValueOnce(
+    new Error("Хранилище недоступно"),
+  );
+  const id = randomUUID();
+
+  expect((await copy(id)).status).toBe(500);
+  expect(database.boards.has(id)).toBe(false);
+  expect([...database.assets.values()].map(({ status }) => status)).toEqual([
+    "ready",
+    "deleting",
+  ]);
+
+  expect((await copy(id)).status).toBe(201);
+});
+
+it("убирает скопированные файлы, если доску создать не удалось", async () => {
+  const { app, database, store, image, copy } = await setupCopy();
+  store.snapshot = snapshotWithMedia(image.url);
+  database.board.create.mockRejectedValueOnce(new Error("База недоступна"));
+  const id = randomUUID();
+
+  expect((await copy(id)).status).toBe(500);
+  await app.get(AssetsService).sweep();
+
+  expect(await readdir(join(app.storageDir, "boards", id))).toEqual([]);
+  expect(database.assets.get(image.id)).toMatchObject({ status: "ready" });
+});
+
+it("копирует доску, даже если файл пропал из хранилища", async () => {
+  const { app, database, store, image, copy } = await setupCopy();
+  store.snapshot = snapshotWithMedia(image.url);
+  await rm(join(app.storageDir, "boards", boardId, image.id));
+  const id = randomUUID();
+
+  expect((await copy(id)).status).toBe(201);
+  expect(copiedSources(database.boards.get(id)!.snapshot!)).toEqual([
+    image.url,
+  ]);
 });

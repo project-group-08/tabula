@@ -1,11 +1,13 @@
 import { Readable } from "node:stream";
 
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   NoSuchKey,
   PutObjectCommand,
   S3Client,
+  S3ServiceException,
 } from "@aws-sdk/client-s3";
 import type { OnModuleDestroy } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
@@ -85,6 +87,23 @@ export class S3FileStorage extends FileStorage implements OnModuleDestroy {
       return Body;
     } catch (error) {
       if (error instanceof NoSuchKey) return null;
+      throw error;
+    }
+  }
+
+  async copy(from: string, to: string) {
+    try {
+      await this.client.send(
+        new CopyObjectCommand({
+          Bucket: this.bucket,
+          CopySource: `${this.bucket}/${from}`,
+          Key: to,
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof S3ServiceException && error.name === "NoSuchKey")
+        return false;
       throw error;
     }
   }

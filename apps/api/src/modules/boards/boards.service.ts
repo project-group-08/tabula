@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   ConflictException,
   ForbiddenException,
@@ -5,6 +7,11 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import {
+  documentFromSnapshot,
+  mediaSources,
+  replaceMediaSources,
+} from "@tabula/board-doc";
 import {
   BOARD_LIST_PAGE_SIZE,
   BOARD_TITLE_MAX_LENGTH,
@@ -20,10 +27,12 @@ import type {
   CreateBoard,
   WorkspaceBoardTrash,
 } from "@tabula/contracts/http/boards";
+import * as Y from "yjs";
 
 import { toUserSummary } from "../../common/user-summary.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { AssetsService } from "../files/assets.service.js";
 import { BoardAccessNotifier } from "./access/board-access.notifier.js";
 import { BoardAccessPolicy } from "./access/board-access.policy.js";
 import { BoardEventsService } from "./events/board-events.service.js";
@@ -49,6 +58,8 @@ export type BoardRecord = {
 
 type BoardWithTrashRecord = BoardRecord & { deleted_at: Date | null };
 
+type BoardContent = { state: Uint8Array | null; assetIds: string[] };
+
 export type BoardAccess = {
   user: UserSummary;
   board: BoardRecord;
@@ -63,6 +74,7 @@ export class BoardsService {
     @Inject(BoardEventsService) private readonly events: BoardEventsService,
     @Inject(BoardDocumentStore) private readonly store: BoardDocumentStore,
     @Inject(BoardAccessNotifier) private readonly notifier: BoardAccessNotifier,
+    @Inject(AssetsService) private readonly assets: AssetsService,
   ) {}
 
   async getAccess(user: UserSummary, boardId: string): Promise<BoardAccess> {
@@ -93,8 +105,6 @@ export class BoardsService {
 
   // Копия берёт сохранённый документ: каждая правка пишется в базу до рассылки, так что
   // в нём уже всё, что видят участники. Комментарии и версии не копируем.
-  // TODO(решение): картинки копии ссылаются на файлы исходной доски; кто видит копию,
-  // но не исходник, их не откроет. Копировать файлы или открывать их по ссылке из копии?
   copy({ user, board }: BoardAccess, body: CopyBoard): Promise<Board> {
     return this.insertBoard(
       user,
@@ -105,7 +115,9 @@ export class BoardsService {
         if (!stored.exists) {
           throw boardNotFound();
         }
-        return stored.state;
+        return stored.state
+          ? this.copyFiles(user, board.id, body.id, stored.state)
+          : { state: null, assetIds: [] };
       },
     );
   }
@@ -284,7 +296,7 @@ export class BoardsService {
     user: UserSummary,
     workspaceId: string,
     body: CreateBoard,
-    loadSnapshot?: () => Promise<Uint8Array | null>,
+    loadContent?: () => Promise<BoardContent>,
   ): Promise<Board> {
     const canCreate = await this.policy.canCreate(user.id, workspaceId);
     if (canCreate === null) {
@@ -301,20 +313,37 @@ export class BoardsService {
       return this.resolveRepeatedCreate(user, workspaceId, existing);
     }
 
-    const snapshot = loadSnapshot ? await loadSnapshot() : null;
+    const { state, assetIds } = loadContent
+      ? await loadContent()
+      : { state: null, assetIds: [] };
+    let board: BoardRecord;
     try {
-      const board = await this.prisma.board.create({
-        data: {
-          id: body.id,
-          workspace_id: workspaceId,
-          title: body.title,
-          created_by: user.id,
-          ...(snapshot ? { snapshot: new Uint8Array(snapshot) } : {}),
-        },
-        select: boardWithTrashSelect,
+      board = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.board.create({
+          data: {
+            id: body.id,
+            workspace_id: workspaceId,
+            title: body.title,
+            created_by: user.id,
+            ...(state ? { snapshot: new Uint8Array(state) } : {}),
+          },
+          select: boardWithTrashSelect,
+        });
+        if (assetIds.length > 0) {
+          const { count } = await tx.asset.updateMany({
+            where: { id: { in: assetIds }, status: "pending" },
+            data: { board_id: created.id, status: "ready" },
+          });
+          if (count !== assetIds.length) {
+            throw new Error("Файлы копии удалены до её создания");
+          }
+        }
+        return created;
       });
-      return await this.toBoardForUser(user, board);
     } catch (error) {
+      if (assetIds.length > 0) {
+        await this.assets.abandon(assetIds).catch(() => undefined);
+      }
       // Два одинаковых запроса разом: второй упирается в первичный ключ, это тоже повтор.
       const raced =
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -326,6 +355,106 @@ export class BoardsService {
       }
       return this.resolveRepeatedCreate(user, workspaceId, raced);
     }
+    return this.toBoardForUser(user, board);
+  }
+
+  private async copyFiles(
+    user: UserSummary,
+    boardId: string,
+    copyId: string,
+    state: Uint8Array,
+  ): Promise<BoardContent> {
+    const document = documentFromSnapshot(state);
+    try {
+      const files = await this.readableFiles(
+        user,
+        boardId,
+        mediaSources(document),
+      );
+      const assetIds: string[] = [];
+      const replacements = new Map<string, string>();
+      for (let start = 0; start < files.length; start += COPY_BATCH) {
+        const results = await Promise.allSettled(
+          files.slice(start, start + COPY_BATCH).map(async (file) => {
+            const id = randomUUID();
+            assetIds.push(id);
+            const copied = await this.assets.copy(
+              {
+                id,
+                uploaded_by: user.id,
+                mime: file.mime,
+                size_bytes: file.size_bytes,
+                original_name: file.original_name,
+                path: `boards/${copyId}/${id}`,
+              },
+              file.path,
+            );
+            if (!copied) {
+              assetIds.splice(assetIds.indexOf(id), 1);
+              return;
+            }
+            for (const source of file.sources) {
+              replacements.set(source, `/api/boards/${copyId}/files/${id}`);
+            }
+          }),
+        );
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed) {
+          await this.assets.abandon(assetIds).catch(() => undefined);
+          throw failed.reason;
+        }
+      }
+      if (replacements.size === 0) {
+        return { state, assetIds };
+      }
+      replaceMediaSources(document, replacements);
+      return { state: Y.encodeStateAsUpdate(document), assetIds };
+    } finally {
+      document.destroy();
+    }
+  }
+
+  private async readableFiles(
+    user: UserSummary,
+    boardId: string,
+    sources: Iterable<string>,
+  ) {
+    const links = new Map<string, { boardId: string; sources: string[] }>();
+    for (const source of sources) {
+      const [, owner, id] = FILE_URL.exec(source.toLowerCase()) ?? [];
+      if (!owner || !id) continue;
+      const link = links.get(id);
+      if (!link) links.set(id, { boardId: owner, sources: [source] });
+      else if (link.boardId === owner) link.sources.push(source);
+    }
+    if (links.size === 0) return [];
+
+    const assets = await this.prisma.asset.findMany({
+      where: {
+        id: { in: [...links.keys()] },
+        status: "ready",
+        deleted_at: null,
+      },
+    });
+    const readable = new Map([[boardId, true]]);
+    const files: ((typeof assets)[number] & { sources: string[] })[] = [];
+    for (const asset of assets) {
+      const link = links.get(asset.id);
+      if (!link || asset.board_id !== link.boardId) continue;
+      let allowed = readable.get(link.boardId);
+      if (allowed === undefined) {
+        allowed = await this.getAccess(user, link.boardId).then(
+          () => true,
+          (error: unknown) => {
+            if (error instanceof NotFoundException) return false;
+            throw error;
+          },
+        );
+        readable.set(link.boardId, allowed);
+      }
+      if (allowed) files.push({ ...asset, sources: link.sources });
+    }
+    return files;
   }
 
   private findIncludingTrashed(id: string) {
@@ -451,6 +580,10 @@ function workspaceNotFound() {
 function notInTrash() {
   return new ConflictException("Сначала переместите доску в корзину");
 }
+
+const COPY_BATCH = 8;
+const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const FILE_URL = new RegExp(`^/api/boards/(${UUID})/files/(${UUID})$`);
 
 const COPY_SUFFIX = " (копия)";
 

@@ -259,6 +259,10 @@ class MemoryStorage extends FileStorage {
     return Promise.resolve(file ? Readable.from([file]) : null);
   }
 
+  copy() {
+    return Promise.resolve(false);
+  }
+
   remove(key: string) {
     this.files.delete(key);
     return Promise.resolve();

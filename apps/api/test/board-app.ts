@@ -169,8 +169,9 @@ type AssetRow = {
 
 type AssetWhere = {
   OR?: AssetWhere[];
-  id?: string | { gt: string };
+  id?: string | { gt: string } | { in: string[] };
   board_id?: string;
+  deleted_at?: null;
   status?: AssetStatus | { in: AssetStatus[] };
   created_at?: { lt: Date };
 };
@@ -179,7 +180,13 @@ function matchesAsset(row: AssetRow, where: AssetWhere): boolean {
   if (where.OR && !where.OR.some((part) => matchesAsset(row, part)))
     return false;
   if (typeof where.id === "string" && row.id !== where.id) return false;
-  if (typeof where.id === "object" && row.id <= where.id.gt) return false;
+  if (typeof where.id === "object") {
+    if (
+      "in" in where.id ? !where.id.in.includes(row.id) : row.id <= where.id.gt
+    )
+      return false;
+  }
+  if (where.deleted_at === null && row.deleted_at !== null) return false;
   if (where.board_id !== undefined && row.board_id !== where.board_id)
     return false;
   if (typeof where.status === "string" && row.status !== where.status)
@@ -336,10 +343,16 @@ export function mockDatabase(
   const createAsset = ({
     data,
   }: {
-    data: Omit<AssetRow, "status" | "created_at" | "deleted_at">;
+    data: Omit<
+      AssetRow,
+      "board_id" | "status" | "created_at" | "deleted_at"
+    > & {
+      board_id?: string;
+    };
   }) => {
     const row: AssetRow = {
       ...data,
+      board_id: data.board_id ?? null,
       status: "pending",
       created_at: new Date("2026-12-06T10:30:00.000Z"),
       deleted_at: null,
@@ -414,16 +427,16 @@ export function mockDatabase(
     take,
   }: {
     where: AssetWhere;
-    orderBy: { id?: "asc"; created_at?: "asc" };
-    take: number;
+    orderBy?: { id?: "asc"; created_at?: "asc" };
+    take?: number;
   }) => {
-    const key = orderBy.id ? "id" : "created_at";
+    const key = orderBy?.id ? "id" : "created_at";
     return Promise.resolve(
       [...assets.values()]
         .filter((row) => matchesAsset(row, where))
         .sort((a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0))
         .slice(0, take)
-        .map(({ id, path }) => ({ id, path })),
+        .map(toRecord),
     );
   };
   const commentRoles = new Set<BoardRole>(["owner", "editor", "viewer"]);
