@@ -13,6 +13,7 @@ import {
   replaceMediaSources,
 } from "@tabula/board-doc";
 import {
+  BOARD_DOCUMENT_MAX_BYTES,
   BOARD_LIST_PAGE_SIZE,
   BOARD_TITLE_MAX_LENGTH,
   type BoardRole,
@@ -408,7 +409,16 @@ export class BoardsService {
         return { state, assetIds };
       }
       replaceMediaSources(document, replacements, null);
-      return { state: Y.encodeStateAsUpdate(document), assetIds };
+      const copied = Y.encodeStateAsUpdate(document);
+      // Замена ссылок увеличивает документ, а в доску больше лимита уже ничего не добавить.
+      if (
+        copied.byteLength > BOARD_DOCUMENT_MAX_BYTES &&
+        copied.byteLength > state.byteLength
+      ) {
+        await this.assets.abandon(assetIds).catch(() => undefined);
+        throw new ConflictException("Копия доски будет слишком большой");
+      }
+      return { state: copied, assetIds };
     } finally {
       document.destroy();
     }
@@ -587,7 +597,8 @@ function notInTrash() {
 
 const COPY_BATCH = 8;
 const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-const FILE_URL = new RegExp(`^/api/boards/(${UUID})/files/(${UUID})$`);
+// Query и fragment на выбор файла не влияют, поэтому ссылка с ними тоже ведёт на файл.
+const FILE_URL = new RegExp(`^/api/boards/(${UUID})/files/(${UUID})(?:[?#]|$)`);
 
 const COPY_SUFFIX = " (копия)";
 

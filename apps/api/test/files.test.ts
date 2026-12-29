@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { FILE_MAX_SIZE } from "@tabula/contracts/common";
+import {
+  BOARD_DOCUMENT_MAX_BYTES,
+  FILE_MAX_SIZE,
+} from "@tabula/contracts/common";
 import { BoardSchema } from "@tabula/contracts/http/boards";
 import { BoardFileSchema } from "@tabula/contracts/http/files";
 import { afterEach, expect, it, vi } from "vitest";
@@ -672,6 +675,46 @@ it("копирует файл, даже если первой идёт ссыл�
   const sources = copiedSources(database.boards.get(id)!.snapshot!);
   expect(sources[0]).toBe(wrong);
   expect(sources[1]).toMatch(new RegExp(`^/api/boards/${id}/files/`));
+});
+
+it("копирует файл по ссылке с query или fragment", async () => {
+  const { database, store, image, copy } = await setupCopy();
+  store.snapshot = snapshotWithMedia(`${image.url}?v=1`, `${image.url}#top`);
+  const id = randomUUID();
+
+  expect((await copy(id)).status).toBe(201);
+
+  const sources = copiedSources(database.boards.get(id)!.snapshot!);
+  expect(sources[0]).toMatch(new RegExp(`^/api/boards/${id}/files/[^?#]+$`));
+  expect(sources[1]).toBe(sources[0]);
+  expect(database.assets.size).toBe(2);
+});
+
+it("не создаёт копию, которая после замены ссылок больше лимита", async () => {
+  const { database, store, image, copy } = await setupCopy();
+  const snapshotOf = (length: number) => {
+    const document = new Y.Doc();
+    document.clientID = 1;
+    Y.applyUpdate(document, snapshotWithMedia(image.url));
+    document.getMap("apeiro:elements").set("text", "x".repeat(length));
+    return Y.encodeStateAsUpdate(document);
+  };
+  const length = BOARD_DOCUMENT_MAX_BYTES - 1000;
+  store.snapshot = snapshotOf(
+    length + BOARD_DOCUMENT_MAX_BYTES - snapshotOf(length).byteLength - 10,
+  );
+  expect(store.snapshot.byteLength).toBeLessThanOrEqual(
+    BOARD_DOCUMENT_MAX_BYTES,
+  );
+  const id = randomUUID();
+
+  expect((await copy(id)).status).toBe(409);
+
+  expect(database.boards.has(id)).toBe(false);
+  expect([...database.assets.values()].map(({ status }) => status)).toEqual([
+    "ready",
+    "deleting",
+  ]);
 });
 
 it("не создаёт копию при сбое хранилища, а повтор проходит", async () => {
