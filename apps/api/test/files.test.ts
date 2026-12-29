@@ -1,4 +1,5 @@
-import { readdir, writeFile } from "node:fs/promises";
+import * as fs from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { FILE_MAX_SIZE } from "@tabula/contracts/common";
@@ -20,6 +21,11 @@ import {
   setupBoardApp,
   workspaceId,
 } from "./board-app.js";
+
+// Копия экспортов позволяет следить за readFile, сохраняя реальные операции с файлами.
+vi.mock(import("node:fs/promises"), async (original) => ({
+  ...(await original()),
+}));
 
 let app: Awaited<ReturnType<typeof setupBoardApp>> | undefined;
 
@@ -259,12 +265,25 @@ it("принимает две загрузки и восемь в очередь
   }));
   await Promise.all(
     files.map((file, i) =>
-      writeFile(file.path, i === 0 ? png.slice(0, 8) : png),
+      fs.writeFile(file.path, i === 0 ? png.slice(0, 8) : png),
     ),
   );
+  const readFile = fs.readFile;
+  let active = 0;
+  let peak = 0;
+  vi.spyOn(fs, "readFile").mockImplementation(async (path, options) => {
+    active++;
+    peak = Math.max(peak, active);
+    try {
+      return await readFile(path, options);
+    } finally {
+      active--;
+    }
+  });
   const results = await Promise.allSettled(
     files.map((file) => service.prepare(file)),
   );
+  expect(peak).toBe(2);
   expect(results[0]).toMatchObject({
     status: "rejected",
     reason: { status: 415 },
