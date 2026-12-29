@@ -408,12 +408,14 @@ export class BoardsService {
       if (replacements.size === 0) {
         return { state, assetIds };
       }
+      // state не годится для сравнения: в журнале лежит и уже удалённое.
+      const sizeBefore = Y.encodeStateAsUpdate(document).byteLength;
       replaceMediaSources(document, replacements, null);
       const copied = Y.encodeStateAsUpdate(document);
       // Замена ссылок увеличивает документ, а в доску больше лимита уже ничего не добавить.
       if (
         copied.byteLength > BOARD_DOCUMENT_MAX_BYTES &&
-        copied.byteLength > state.byteLength
+        copied.byteLength > sizeBefore
       ) {
         await this.assets.abandon(assetIds).catch(() => undefined);
         throw new ConflictException("Копия доски будет слишком большой");

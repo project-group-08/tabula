@@ -690,22 +690,32 @@ it("копирует файл по ссылке с query или fragment", async
   expect(database.assets.size).toBe(2);
 });
 
-it("не создаёт копию, которая после замены ссылок больше лимита", async () => {
+it.each([
+  ["не создаёт копию, которая после замены ссылок больше лимита", 0],
+  ["не считает удалённое в журнале размером доски", 1024 * 1024],
+])("%s", async (_, deletedLength) => {
   const { database, store, image, copy } = await setupCopy();
   const snapshotOf = (length: number) => {
     const document = new Y.Doc();
     document.clientID = 1;
-    Y.applyUpdate(document, snapshotWithMedia(image.url));
-    document.getMap("apeiro:elements").set("text", "x".repeat(length));
-    return Y.encodeStateAsUpdate(document);
+    const updates = [snapshotWithMedia(image.url)];
+    Y.applyUpdate(document, updates[0]!);
+    document.on("update", (update: Uint8Array) => updates.push(update));
+    const elements = document.getMap("apeiro:elements");
+    elements.set("deleted", "x".repeat(deletedLength));
+    elements.delete("deleted");
+    elements.set("text", "x".repeat(length));
+    return {
+      journal: Y.mergeUpdates(updates),
+      size: Y.encodeStateAsUpdate(document).byteLength,
+    };
   };
   const length = BOARD_DOCUMENT_MAX_BYTES - 1000;
-  store.snapshot = snapshotOf(
-    length + BOARD_DOCUMENT_MAX_BYTES - snapshotOf(length).byteLength - 10,
+  const { journal, size } = snapshotOf(
+    length + BOARD_DOCUMENT_MAX_BYTES - snapshotOf(length).size - 10,
   );
-  expect(store.snapshot.byteLength).toBeLessThanOrEqual(
-    BOARD_DOCUMENT_MAX_BYTES,
-  );
+  expect(size).toBeLessThanOrEqual(BOARD_DOCUMENT_MAX_BYTES);
+  store.snapshot = journal;
   const id = randomUUID();
 
   expect((await copy(id)).status).toBe(409);
