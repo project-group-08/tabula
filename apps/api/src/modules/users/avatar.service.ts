@@ -16,8 +16,8 @@ import {
 } from "@tabula/contracts/http/profile";
 import sharp from "sharp";
 
-import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { BoardAccessPolicy } from "../boards/access/board-access.policy.js";
 import { AssetsService } from "../files/assets.service.js";
 import { matchesSignature } from "../files/file-signature.js";
 import { FileStorage } from "../files/file-storage.js";
@@ -64,6 +64,7 @@ export class AvatarService {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(BoardAccessPolicy) private readonly policy: BoardAccessPolicy,
     @Inject(AssetsService) private readonly assets: AssetsService,
     @Inject(FileStorage) private readonly storage: FileStorage,
   ) {}
@@ -173,7 +174,7 @@ export class AvatarService {
         async (tx) => {
           if (
             userId !== viewerId &&
-            !(await this.shareAccess(tx, userId, viewerId))
+            !(await this.policy.shareAccess(tx, userId, viewerId))
           )
             return null;
           const profile = await tx.userProfile.findUnique({
@@ -206,31 +207,5 @@ export class AvatarService {
       previous = path;
     }
     throw new NotFoundException("Аватар не найден");
-  }
-
-  private async shareAccess(
-    tx: Prisma.TransactionClient,
-    userId: number,
-    viewerId: number,
-  ) {
-    const participants = [userId, viewerId].map((id) => ({
-      members: { some: { user_id: id } },
-    }));
-    const workspace = await tx.workspace.findFirst({
-      where: { AND: participants },
-      select: { id: true },
-    });
-    if (workspace) return true;
-    // Одна и та же доска может быть доступна одному через пространство, другому напрямую.
-    const board = await tx.board.findFirst({
-      where: {
-        deleted_at: null,
-        AND: participants.map((member) => ({
-          OR: [member, { workspace: member }],
-        })),
-      },
-      select: { id: true },
-    });
-    return Boolean(board);
   }
 }

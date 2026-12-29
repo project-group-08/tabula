@@ -52,6 +52,7 @@ import { BoardSyncGateway } from "./sync/board-sync.gateway.js";
     BoardAccessNotifier,
   ],
   exports: [
+    BoardAccessPolicy,
     BoardsService,
     BoardAccessGuard,
     BoardRoomsService,
