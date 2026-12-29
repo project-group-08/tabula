@@ -1,7 +1,6 @@
 "use client";
 
 import { Board as ApeiroBoard, type CollaborationStatus } from "apeiro/react";
-import { socketIO } from "apeiro/socket.io";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useTheme } from "@/shared/lib/theme";
@@ -114,9 +113,7 @@ export const BoardCanvas = ({
         upload,
         onReady: () => onCanvasChange("ready"),
       }}
-      // В production минификатор встраивает фабрику неявного адаптера Apeiro
-      // в рендер. Её ссылка входит в ключ и заставляет доску подключаться заново.
-      collaboration={socketIO({
+      collaboration={{
         url: "/",
         roomId: boardId,
         document: live.document,
@@ -124,7 +121,7 @@ export const BoardCanvas = ({
         // Имя, цвет и роль, которые видят другие, сервер подписывает по сессии.
         user: { name: user.name, color: "#2563eb" },
         onStatusChange,
-      })}
+      }}
       fallback={<BoardMessage>Подключаемся к доске…</BoardMessage>}
       errorFallback={
         <CanvasFailed onCanvasChange={onCanvasChange}>
