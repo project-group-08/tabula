@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { FILE_MAX_SIZE } from "@tabula/contracts/common";
 import { BoardFileSchema } from "@tabula/contracts/http/files";
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AssetsService } from "../src/modules/files/assets.service.js";
@@ -268,22 +268,42 @@ it("принимает две загрузки и восемь в очередь
       fs.writeFile(file.path, i === 0 ? png.slice(0, 8) : png),
     ),
   );
-  const readFile = fs.readFile;
+  const reads = vi.spyOn(fs, "readFile");
+  const encoder: { toBuffer: (this: Sharp) => Promise<Buffer> } =
+    sharp.prototype;
+  const toBuffer = encoder.toBuffer;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let active = 0;
   let peak = 0;
-  vi.spyOn(fs, "readFile").mockImplementation(async (path, options) => {
+  vi.spyOn(encoder, "toBuffer").mockImplementation(async function (
+    this: Sharp,
+  ) {
     active++;
     peak = Math.max(peak, active);
     try {
-      return await readFile(path, options);
+      const bytes = await toBuffer.call(this);
+      await gate;
+      return bytes;
     } finally {
       active--;
     }
   });
-  const results = await Promise.allSettled(
+  const pending = Promise.allSettled(
     files.map((file) => service.prepare(file)),
   );
+  const readsWhileBlocked = await vi
+    .waitFor(() => {
+      expect(active).toBeGreaterThanOrEqual(2);
+      return reads.mock.calls.length;
+    })
+    .finally(release);
+  const results = await pending;
   expect(peak).toBe(2);
+  // Первый PNG повреждён. Пока два следующих кодируются, четвёртый читать нельзя.
+  expect(readsWhileBlocked).toBe(3);
   expect(results[0]).toMatchObject({
     status: "rejected",
     reason: { status: 415 },
