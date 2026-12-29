@@ -12,7 +12,7 @@ import {
   BOARD_IMAGE_MAX_PIXELS,
   FILE_MAX_SIZE,
 } from "@tabula/contracts/common";
-import sharp from "sharp";
+import sharp, { type WebpOptions } from "sharp";
 
 import type { UploadedFile } from "./files.service.js";
 
@@ -37,28 +37,57 @@ async function encode(source: Buffer) {
     const meta = await sharp(source, { limitInputPixels: false }).metadata();
     const frames = meta.pages ?? 1;
     // У GIF декодер может вернуть только занятую кадрами область логического холста.
-    const canvas =
+    const height = meta.pageHeight ?? meta.height;
+    const canvasWidth =
       meta.format === "gif"
-        ? source.readUInt16LE(6) * source.readUInt16LE(8)
-        : 0;
-    const framePixels = Math.max(
-      canvas,
-      meta.width * (meta.pageHeight ?? meta.height),
-    );
-    if (framePixels * frames > BOARD_IMAGE_MAX_PIXELS) {
+        ? Math.max(meta.width, source.readUInt16LE(6))
+        : meta.width;
+    const canvasHeight =
+      meta.format === "gif" ? Math.max(height, source.readUInt16LE(8)) : height;
+    if (canvasWidth * canvasHeight * frames > BOARD_IMAGE_MAX_PIXELS) {
       throw new UnprocessableEntityException(
         "Превышен лимит пикселей изображения",
       );
     }
-    const image = sharp(source, {
+    const options = {
       animated: frames > 1,
       limitInputPixels: BOARD_IMAGE_MAX_PIXELS,
       failOn: "warning",
-    });
+    } as const;
+    let image = sharp(source, options);
+    const webp: WebpOptions = { quality: 85, alphaQuality: 100 };
+    if (canvasWidth > meta.width || canvasHeight > height) {
+      // В одном конвейере Sharp выполняет extend после resize. Сначала
+      // восстанавливаем холст каждого кадра, затем масштабируем его целиком.
+      const background =
+        !meta.hasAlpha && meta.background && "r" in meta.background
+          ? meta.background
+          : "transparent";
+      const { data, info } = await image
+        .extend({
+          right: canvasWidth - meta.width,
+          bottom: canvasHeight - height,
+          background,
+        })
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      image = sharp(data, {
+        ...options,
+        raw: {
+          width: info.width,
+          height: info.height,
+          channels: info.channels,
+          pageHeight: canvasHeight,
+        },
+      });
+      // В сырых пикселях не остаётся информации о времени показа кадров.
+      webp.delay = meta.delay;
+      webp.loop = meta.loop;
+    }
     if (frames === 1) image.autoOrient();
     return await image
       .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 85, alphaQuality: 100 })
+      .webp(webp)
       .toBuffer();
   } catch (error) {
     if (error instanceof HttpException) throw error;

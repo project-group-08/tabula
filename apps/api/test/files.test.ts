@@ -125,6 +125,39 @@ it("учитывает EXIF и вписывает JPEG в 2000 × 2000 без о
   expect(meta.exif).toBeUndefined();
 });
 
+async function uploadAndReadGif(url: string, gif: Buffer) {
+  const created = await upload(url, gif, "image/gif");
+  expect(created.status).toBe(201);
+  const file = BoardFileSchema.parse(await created.json());
+  const response = await fetch(`${url}/boards/${boardId}/files/${file.id}`, {
+    headers: { Cookie: sessionCookie },
+  });
+  expect(response.status).toBe(200);
+  return sharp(await response.arrayBuffer(), { animated: true });
+}
+
+it("уменьшает логический холст GIF 4000 × 4000 вместе с кадром 20 × 10 и фоном", async () => {
+  app = await setupBoardApp(mockDatabase());
+  // Красный кадр в левом верхнем углу, синий фон из глобальной палитры GIF.
+  const gif = Buffer.from(
+    "474946383961a00fa00f8000000000ffff000021f90404000000002c0000000014000a0000020c8c8fa9cbed0fa39cb4daeb0a003b",
+    "hex",
+  );
+  const image = await uploadAndReadGif(app.url, gif);
+  expect(await image.metadata()).toMatchObject({
+    format: "webp",
+    width: 2000,
+    height: 2000,
+  });
+  const pixels = await image.ensureAlpha().raw().toBuffer();
+  // После масштабирования красная область занимает 10 × 5 пикселей.
+  expect(pixels[4 * (2 * 2000 + 4)]).toBeGreaterThan(200);
+  for (const offset of [4 * 16, 4 * (10 * 2000), pixels.length - 4]) {
+    expect(pixels[offset + 2]).toBeGreaterThan(200);
+    expect(pixels[offset + 3]).toBe(255);
+  }
+});
+
 async function animation(format: "gif" | "webp") {
   const width = 2400;
   const pageHeight = 24;
@@ -168,6 +201,29 @@ it.each(["gif", "webp"] as const)(
     expect(raw[raw.length / 2]).toBeGreaterThan(245);
   },
 );
+
+it("дополняет каждый кадр GIF прозрачным фоном и сохраняет задержки и повторы", async () => {
+  app = await setupBoardApp(mockDatabase());
+  const gif = await animation("gif");
+  gif.writeUInt16LE(3000, 6);
+  gif.writeUInt16LE(300, 8);
+  const image = await uploadAndReadGif(app.url, gif);
+  expect(await image.metadata()).toMatchObject({
+    width: 2000,
+    pageHeight: 200,
+    pages: 2,
+    delay: [100, 250],
+    loop: 3,
+    hasAlpha: true,
+  });
+  const pixels = await image.ensureAlpha().raw().toBuffer();
+  for (const start of [0, pixels.length / 2]) {
+    // Проверяем центр содержимого, так как на границе фильтр масштабирования смешивает пиксели.
+    expect(pixels[start + 4 * (8 * 2000 + 800) + 3]).toBe(255);
+    expect(pixels[start + 4 * 1900 + 3]).toBe(0);
+    expect(pixels[start + 4 * 2000 * 100 + 3]).toBe(0);
+  }
+});
 
 it("отклоняет APNG, повреждённый PNG и превышение общей площади кадров до записи", async () => {
   const database = mockDatabase();
