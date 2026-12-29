@@ -93,6 +93,25 @@ export class AssetsService
     }
   }
 
+  async copy(
+    asset: Prisma.AssetUncheckedCreateInput & StoredAsset,
+    from: string,
+  ) {
+    await this.prisma.asset.create({ data: asset });
+    if (await this.storage.copy(from, asset.path)) {
+      return true;
+    }
+    await this.abandon([asset.id]);
+    return false;
+  }
+
+  async abandon(ids: string[]) {
+    await this.prisma.asset.updateMany({
+      where: { id: { in: ids }, status: "pending" },
+      data: { status: "deleting", deleted_at: new Date() },
+    });
+  }
+
   async discard(asset: StoredAsset) {
     try {
       await this.storage.remove(asset.path);

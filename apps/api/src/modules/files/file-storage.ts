@@ -1,6 +1,6 @@
 import { once } from "node:events";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { constants, createReadStream, createWriteStream } from "node:fs";
+import { copyFile, mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -15,6 +15,7 @@ import type { ByteRange } from "./byte-range.js";
 export abstract class FileStorage {
   abstract put(key: string, source: Readable, size: number): Promise<void>;
   abstract read(key: string, range?: ByteRange): Promise<Readable | null>;
+  abstract copy(from: string, to: string): Promise<boolean>;
   abstract remove(key: string): Promise<void>;
 }
 
@@ -50,6 +51,19 @@ export class LocalFileStorage extends FileStorage {
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT")
         return null;
+      throw error;
+    }
+  }
+
+  async copy(from: string, to: string) {
+    const target = this.path(to);
+    await mkdir(dirname(target), { recursive: true });
+    try {
+      await copyFile(this.path(from), target, constants.COPYFILE_EXCL);
+      return true;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return false;
       throw error;
     }
   }

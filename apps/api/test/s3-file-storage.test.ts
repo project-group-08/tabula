@@ -121,3 +121,34 @@ it("загружает файл, читает диапазон и различа
     server.close();
   }
 });
+
+it("копирует объект внутри бакета и различает его отсутствие и отказ", async () => {
+  const sources: unknown[] = [];
+  const server = createServer((req, res) => {
+    const source = req.headers["x-amz-copy-source"];
+    sources.push([req.method, req.url?.split("?")[0], source]);
+    if (source === "test/missing") {
+      res.writeHead(404).end("<Error><Code>NoSuchKey</Code></Error>");
+    } else if (source === "test/denied") {
+      res.writeHead(403).end("<Error><Code>AccessDenied</Code></Error>");
+    } else {
+      res.end("<CopyObjectResult><ETag>a</ETag></CopyObjectResult>");
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Нет порта");
+  const storage = new S3FileStorage(localStorageClient(address.port), "test");
+  try {
+    expect(await storage.copy("boards/a/b", "boards/c/d")).toBe(true);
+    expect(sources).toEqual([["PUT", "/test/boards/c/d", "test/boards/a/b"]]);
+    expect(await storage.copy("missing", "boards/c/d")).toBe(false);
+    await expect(storage.copy("denied", "boards/c/d")).rejects.toMatchObject({
+      name: "AccessDenied",
+    });
+  } finally {
+    storage.onModuleDestroy();
+    server.close();
+  }
+});

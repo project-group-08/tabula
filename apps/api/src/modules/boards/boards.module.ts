@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 
 import { PrismaModule } from "../../prisma/prisma.module.js";
 import { AuthModule } from "../auth/auth.module.js";
+import { AssetsModule } from "../files/assets.module.js";
 import { BoardAccessGuard } from "./access/board-access.guard.js";
 import { BoardAccessNotifier } from "./access/board-access.notifier.js";
 import {
@@ -26,7 +27,7 @@ import { BoardRoomsService } from "./sync/board-rooms.service.js";
 import { BoardSyncGateway } from "./sync/board-sync.gateway.js";
 
 @Module({
-  imports: [PrismaModule, AuthModule],
+  imports: [PrismaModule, AuthModule, AssetsModule],
   controllers: [BoardsController],
   providers: [
     BoardsService,
