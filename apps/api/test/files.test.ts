@@ -1,11 +1,13 @@
-import { readdir } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { FILE_MAX_SIZE } from "@tabula/contracts/common";
 import { BoardFileSchema } from "@tabula/contracts/http/files";
+import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AssetsService } from "../src/modules/files/assets.service.js";
+import { BoardImageService } from "../src/modules/files/board-image.service.js";
 import { FileStorage } from "../src/modules/files/file-storage.js";
 import {
   appOrigin,
@@ -27,7 +29,13 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const png = new Uint8Array(
+  await sharp({
+    create: { width: 16, height: 8, channels: 4, background: "#2266ff80" },
+  })
+    .png()
+    .toBuffer(),
+);
 // Начало MP3 с тегом ID3.
 const mp3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00]);
 
@@ -56,8 +64,7 @@ it("сохраняет картинку и отдаёт её с безопасн
   expect(file).toMatchObject({
     boardId,
     kind: "image",
-    mime: "image/png",
-    size: png.byteLength,
+    mime: "image/webp",
   });
 
   const response = await fetch(`${app.url.replace(/\/api$/, "")}${file.url}`, {
@@ -65,12 +72,19 @@ it("сохраняет картинку и отдаёт её с безопасн
   });
 
   expect(response.status).toBe(200);
-  expect(response.headers.get("content-type")).toBe("image/png");
+  expect(response.headers.get("content-type")).toBe("image/webp");
   expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   expect(response.headers.get("cache-control")).toBe("private, no-cache");
   expect(response.headers.get("etag")).toBe(`"${file.id}"`);
   expect(response.headers.get("accept-ranges")).toBe("bytes");
-  expect(new Uint8Array(await response.arrayBuffer())).toEqual(png);
+  const bytes = await response.arrayBuffer();
+  expect(file.size).toBe(bytes.byteLength);
+  expect(await sharp(bytes).metadata()).toMatchObject({
+    format: "webp",
+    width: 16,
+    height: 8,
+    hasAlpha: true,
+  });
 
   const revalidate = (cookie: string) =>
     fetch(`${app!.url.replace(/\/api$/, "")}${file.url}`, {
@@ -83,6 +97,137 @@ it("сохраняет картинку и отдаёт её с безопасн
 });
 
 // Плеер перематывает, запрашивая часть файла: без ответа 206 Chrome начинает аудио сначала.
+it("учитывает EXIF и вписывает JPEG в 2000 × 2000 без обрезки", async () => {
+  const database = mockDatabase();
+  app = await setupBoardApp(database);
+  const jpeg = await sharp({
+    create: { width: 3000, height: 1500, channels: 3, background: "blue" },
+  })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  const created = await upload(app.url, jpeg, "image/jpeg", "photo.jpg");
+  expect(created.status).toBe(201);
+  const file = BoardFileSchema.parse(await created.json());
+  expect(database.assets.get(file.id)).toMatchObject({
+    mime: "image/webp",
+    original_name: "photo.jpg",
+    status: "ready",
+  });
+  const response = await fetch(
+    `${app.url}/boards/${boardId}/files/${file.id}`,
+    {
+      headers: { Cookie: sessionCookie },
+    },
+  );
+  const meta = await sharp(await response.arrayBuffer()).metadata();
+  expect(meta).toMatchObject({ format: "webp", width: 1000, height: 2000 });
+  expect(meta.exif).toBeUndefined();
+});
+
+async function animation(format: "gif" | "webp") {
+  const width = 2400;
+  const pageHeight = 24;
+  const pixels = Buffer.alloc(width * pageHeight * 6);
+  pixels.fill(255, pixels.length / 2);
+  return sharp(pixels, {
+    raw: { width, height: pageHeight * 2, pageHeight, channels: 3 },
+  })
+    [format]({ delay: [100, 250], loop: 3 })
+    .toBuffer();
+}
+
+it.each(["gif", "webp"] as const)(
+  "сохраняет кадры, задержки и повторы %s",
+  async (format) => {
+    app = await setupBoardApp(mockDatabase());
+    const created = await upload(
+      app.url,
+      await animation(format),
+      `image/${format}`,
+    );
+    expect(created.status).toBe(201);
+    const file = BoardFileSchema.parse(await created.json());
+    const response = await fetch(
+      `${app.url}/boards/${boardId}/files/${file.id}`,
+      {
+        headers: { Cookie: sessionCookie },
+      },
+    );
+    const image = sharp(await response.arrayBuffer(), { animated: true });
+    expect(await image.metadata()).toMatchObject({
+      format: "webp",
+      width: 2000,
+      pageHeight: 20,
+      pages: 2,
+      delay: [100, 250],
+      loop: 3,
+    });
+    const raw = await image.raw().toBuffer();
+    expect(raw[0]).toBeLessThan(10);
+    expect(raw[raw.length / 2]).toBeGreaterThan(245);
+  },
+);
+
+it("отклоняет APNG, повреждённый PNG и превышение общей площади кадров до записи", async () => {
+  const database = mockDatabase();
+  app = await setupBoardApp(database);
+  const storage = vi.spyOn(app.get(FileStorage), "put");
+  const apng = Buffer.concat([
+    png.subarray(0, 33),
+    Buffer.from("000000086163544c0000000200000000f38d9370", "hex"),
+    png.subarray(33),
+  ]);
+  expect((await upload(app.url, apng, "image/png")).status).toBe(415);
+  expect((await upload(app.url, png.slice(0, 8), "image/png")).status).toBe(
+    415,
+  );
+  const gif = await animation("gif");
+  // Меняем только размер холста GIF, чтобы не создавать два огромных кадра в тесте.
+  gif.writeUInt16LE(4096, 6);
+  gif.writeUInt16LE(2049, 8);
+  expect((await upload(app.url, gif, "image/gif")).status).toBe(422);
+  expect(database.asset.create).not.toHaveBeenCalled();
+  expect(storage).not.toHaveBeenCalled();
+});
+
+it("освобождает очередь после ошибки и отклоняет шестую одновременную загрузку", async () => {
+  app = await setupBoardApp(mockDatabase());
+  const service = app.get(BoardImageService);
+  const { storageDir } = app;
+  const files = Array.from({ length: 6 }, (_, id) => ({
+    path: join(storageDir, String(id)),
+    originalname: "file.png",
+    mimetype: "image/png",
+    size: png.length,
+  }));
+  await Promise.all(
+    files.map((file, i) =>
+      writeFile(file.path, i === 0 ? png.slice(0, 8) : png),
+    ),
+  );
+  const results = await Promise.allSettled(
+    files.map((file) => service.prepare(file)),
+  );
+  expect(results[0]).toMatchObject({
+    status: "rejected",
+    reason: { status: 415 },
+  });
+  expect(results[5]).toMatchObject({
+    status: "rejected",
+    reason: { status: 429 },
+  });
+  for (const result of results.slice(1, 5)) {
+    expect(result).toMatchObject({
+      status: "fulfilled",
+      value: { mimetype: "image/webp" },
+    });
+  }
+  await expect(service.prepare(files[5]!)).resolves.toMatchObject({
+    mimetype: "image/webp",
+  });
+});
+
 it("отдаёт часть файла по заголовку Range", async () => {
   app = await setupBoardApp(mockDatabase());
   const file = BoardFileSchema.parse(

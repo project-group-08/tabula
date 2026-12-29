@@ -21,6 +21,7 @@ import { type Asset, Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { type BoardAccess, BoardsService } from "../boards/boards.service.js";
 import { AssetsService } from "./assets.service.js";
+import { BoardImageService } from "./board-image.service.js";
 import { parseByteRange } from "./byte-range.js";
 import { matchesEntityTag } from "./entity-tag.js";
 import { matchesSignature } from "./file-signature.js";
@@ -41,6 +42,7 @@ export class FilesService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(FileStorage) private readonly storage: FileStorage,
     @Inject(AssetsService) private readonly assets: AssetsService,
+    @Inject(BoardImageService) private readonly images: BoardImageService,
     @Inject(BoardsService) private readonly boards: BoardsService,
   ) {}
 
@@ -50,6 +52,9 @@ export class FilesService {
   ): Promise<BoardFile> {
     try {
       const meta = await checkFile(file);
+      const prepared = isImage(meta.mime)
+        ? await this.images.prepare(file)
+        : file;
       const id = randomUUID();
       const path = `boards/${board.id}/${id}`;
       await this.assets.store(
@@ -57,12 +62,12 @@ export class FilesService {
           id,
           board_id: board.id,
           uploaded_by: user.id,
-          mime: meta.mime,
-          size_bytes: meta.size,
+          mime: prepared.mimetype,
+          size_bytes: prepared.size,
           original_name: cleanName(file.originalname),
           path,
         },
-        file,
+        prepared,
       );
 
       const record = await this.boards

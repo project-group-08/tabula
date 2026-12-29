@@ -1,4 +1,8 @@
-import { FILE_MAX_SIZE, FILE_MIME_TYPES } from "@tabula/contracts/common";
+import {
+  BOARD_IMAGE_MAX_PIXELS,
+  FILE_MAX_SIZE,
+  FILE_MIME_TYPES,
+} from "@tabula/contracts/common";
 import type { Uploader } from "apeiro";
 
 import { ApiRequestError, uploadBoardFile } from "@/shared/api";
@@ -34,6 +38,15 @@ function failureMessage(file: Blob, error: unknown) {
       return kind ? tooLarge(kind) : unsupported;
     }
     if (error.status === 415) return unsupported;
+    if (error.status === 422 && kindOf(file.type) === "image") {
+      const pixels = BOARD_IMAGE_MAX_PIXELS.toLocaleString("ru-RU").replaceAll(
+        "\u00a0",
+        " ",
+      );
+      return `Слишком много пикселей. Максимум ${pixels} суммарно по всем кадрам`;
+    }
+    if (error.status === 429)
+      return "Слишком много загрузок. Повторите попытку позже";
   }
   return "Не удалось загрузить файл";
 }
