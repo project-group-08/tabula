@@ -426,7 +426,9 @@ export class BoardsService {
       if (!owner || !id) continue;
       fileIds.add(id);
       const key = `${owner}/${id}`;
-      links.set(key, [...(links.get(key) ?? []), source]);
+      const matching = links.get(key);
+      if (matching) matching.push(source);
+      else links.set(key, [source]);
     }
     if (fileIds.size === 0) return [];
 
