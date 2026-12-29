@@ -29,6 +29,7 @@ import {
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import {
   BOARD_EDIT_ROLES,
+  BOARD_IMAGE_MAX_PIXELS,
   FILE_MAX_SIZE,
   FILE_MIME_TYPES,
   FileIdSchema,
@@ -61,7 +62,14 @@ export class FilesController {
   constructor(@Inject(FilesService) private readonly files: FilesService) {}
 
   @Post()
-  @ApiOperation({ summary: "Загрузить вложение" })
+  @ApiOperation({
+    summary: "Загрузить вложение",
+    description: `JPEG, PNG, GIF и WebP сохраняются в WebP с качеством 85% без обрезки и увеличения, до 2000 × 2000 пикселей. Лимит исходника — ${BOARD_IMAGE_MAX_PIXELS} пикселей суммарно по всем кадрам. Анимация GIF и WebP сохраняется. APNG не поддерживается. Имя остаётся исходным, тип и размер относятся к сохранённому файлу. Аудио сохраняется без изменений.`,
+  })
+  @ApiErrorResponse(
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    "Превышен лимит пикселей изображения",
+  )
   @ApiFileUpload()
   @UseGuards(AuthOriginGuard, SessionGuard, ThrottlerGuard, BoardAccessGuard)
   @Throttle(userThrottle(30))
