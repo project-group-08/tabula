@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { BoardRole } from "@tabula/contracts/common";
 
+import type { Prisma } from "../../../generated/prisma/client.js";
 import { PrismaService } from "../../../prisma/prisma.service.js";
 
 export type BoardAccessSubject = {
@@ -10,6 +11,12 @@ export type BoardAccessSubject = {
 };
 
 export abstract class BoardAccessPolicy {
+  abstract shareAccess(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    viewerId: number,
+  ): Promise<boolean>;
+
   abstract getRole(
     userId: number,
     board: BoardAccessSubject,
@@ -35,6 +42,32 @@ const CREATE_BOARD_PERMISSION = "workspace.board.create";
 export class WorkspaceBoardAccessPolicy extends BoardAccessPolicy {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {
     super();
+  }
+
+  async shareAccess(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    viewerId: number,
+  ) {
+    const participants = [userId, viewerId].map((id) => ({
+      members: { some: { user_id: id } },
+    }));
+    const workspace = await tx.workspace.findFirst({
+      where: { AND: participants },
+      select: { id: true },
+    });
+    if (workspace) return true;
+    // Одна и та же доска может быть доступна одному через пространство, другому напрямую.
+    const board = await tx.board.findFirst({
+      where: {
+        deleted_at: null,
+        AND: participants.map((member) => ({
+          OR: [member, { workspace: member }],
+        })),
+      },
+      select: { id: true },
+    });
+    return Boolean(board);
   }
 
   async getRole(userId: number, board: BoardAccessSubject) {
