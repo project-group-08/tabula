@@ -585,10 +585,15 @@ export function mockDatabase(
     if (found) messages.delete(where.id);
     return Promise.resolve({ count: found ? 1 : 0 });
   };
-  const lockThread = (
-    _query: TemplateStringsArray,
+  const lockRows = (
+    query: TemplateStringsArray,
     ...[threadId, boardId]: unknown[]
   ) => {
+    if (query[0]?.includes("FROM sessions") && typeof threadId === "bigint") {
+      return Promise.resolve(
+        revokedSessions.has(threadId) ? [] : [{ id: threadId }],
+      );
+    }
     const thread = threads.get(String(threadId));
     return Promise.resolve(
       thread && thread.board_id === boardId ? [{ id: thread.id }] : [],
@@ -686,7 +691,7 @@ export function mockDatabase(
           query: TemplateStringsArray,
           ...values: unknown[]
         ) => Promise<unknown[]>
-      >(lockThread),
+      >(lockRows),
     commentThread: {
       findMany: vi.fn<typeof findThreads>(findThreads),
       findUnique: vi.fn<typeof findThread>(findThread),

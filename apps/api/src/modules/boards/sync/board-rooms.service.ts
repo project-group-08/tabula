@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -27,7 +28,11 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-import { BoardEventsService } from "../events/board-events.service.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
+import {
+  BoardEventsService,
+  type ResolveSocketRole,
+} from "../events/board-events.service.js";
 import { BoardCluster } from "./board-cluster.js";
 import { BoardDocumentStore } from "./board-document.store.js";
 import { BoardRoom } from "./board-room.js";
@@ -201,11 +206,16 @@ export class BoardRoomsService {
   async syncClient(
     room: BoardRoom,
     update: Uint8Array,
-    role: BoardRole,
+    checkAccess: () => Promise<BoardRole>,
     origin: BoardSocket,
   ): Promise<BoardState> {
     await this.catchUpFromDatabase(room);
+    // Пока читали журнал, ссылка могла измениться. До проверки сокет остаётся в pending.
+    const role = await checkAccess();
+    if (!origin.connected || room.closed)
+      throw new BoardSyncError("Доска недоступна");
     this.applyClientUpdate(room, update, role, origin);
+    await origin.leave(room.pendingRoom);
     let state: Uint8Array | undefined;
     await room.enqueue(async () => {
       state = Y.encodeStateAsUpdate(room.document);
@@ -233,6 +243,9 @@ export class BoardRoomsService {
     boardId: string,
     versionId: string,
     restoredBy: UserSummary,
+    withAccess: <T>(
+      write: (tx: Prisma.TransactionClient) => Promise<T>,
+    ) => Promise<T>,
   ) {
     const version = await this.store.loadVersion(boardId, versionId);
     if (!version) {
@@ -246,23 +259,59 @@ export class BoardRoomsService {
       }
       let tooLarge = false;
       let applied = false;
+      let committed = false;
+      let denied: HttpException | undefined;
       await room.enqueue(async () => {
         tooLarge = this.restoreExceedsLimit(room, version.snapshot);
         if (tooLarge) {
           return;
         }
-        await this.saveVersion(room);
-        tooLarge = this.restoreExceedsLimit(room, version.snapshot);
-        if (tooLarge) {
-          return;
+        await this.catchUpFromDatabase(room);
+        await this.writeUnsaved(room);
+        const editors = room.takeEdits();
+        try {
+          const publish = await withAccess(async (tx) => {
+            if (room.closed) return;
+            // Снимок и восстановление должны фиксироваться или откатываться вместе.
+            await this.store.saveVersion(
+              boardId,
+              Y.encodeStateAsUpdate(room.document),
+              editors,
+              undefined,
+              tx,
+            );
+            tooLarge = this.restoreExceedsLimit(room, version.snapshot);
+            if (tooLarge)
+              throw new ConflictException(
+                "После восстановления доска будет слишком большой",
+              );
+            const origin: RestoreOrigin = { restoredBy: restoredBy.id };
+            applied = true;
+            restoreDocument(room.document, version.snapshot, origin);
+            return this.persistBatch(room, tx);
+          });
+          // Остальные участники видят восстановление только после COMMIT.
+          if (applied) {
+            committed = true;
+            room.lastVersionAt = Date.now();
+            this.events.emit(boardId, "board:version-created", { boardId });
+          }
+          publish?.();
+          if (applied) await this.compactIfNeeded(room);
+        } catch (error) {
+          // Отказ одному редактору не должен закрыть комнату для всех.
+          if (applied || !(error instanceof HttpException)) throw error;
+          denied = error;
+        } finally {
+          if (!applied) room.returnEdits(editors);
         }
-        const origin: RestoreOrigin = { restoredBy: restoredBy.id };
-        restoreDocument(room.document, version.snapshot, origin);
-        applied = true;
-        await this.flushUnsaved(room);
       });
 
-      if (room.closed) {
+      if (denied) {
+        this.releaseIfEmpty(room);
+        throw denied;
+      }
+      if (room.closed && !committed) {
         if (applied) {
           break;
         }
@@ -275,7 +324,7 @@ export class BoardRoomsService {
         );
       }
 
-      this.events.emit(boardId, "board:version-restored", {
+      this.events.versionRestored({
         boardId,
         versionId,
         versionCreatedAt: version.createdAt.toISOString(),
@@ -293,6 +342,53 @@ export class BoardRoomsService {
       "Доступ к доске закрыт",
       (socket) => socket.data.user.id === userId,
     );
+  }
+
+  async refreshAccess(
+    boardIds: string[],
+    resolve: ResolveSocketRole,
+    userId?: number,
+    local = false,
+  ) {
+    if (!this.server || !boardIds.length) return;
+    const sockets = await (local ? this.server.local : this.server)
+      .in(boardIds.map(boardChannel))
+      .fetchSockets();
+    for (const socket of sockets) {
+      if (userId !== undefined && socket.data.user.id !== userId) continue;
+      const id = boardIds.find((boardId) =>
+        socket.rooms.has(boardChannel(boardId)),
+      );
+      if (id && !(await resolve(socket.data, id))) {
+        socket.emit(
+          "apeiro:error",
+          local
+            ? "Не удалось проверить доступ к доске"
+            : "Доступ к доске закрыт",
+        );
+        socket.disconnect(false);
+      }
+    }
+  }
+
+  markConnections(boardId: string, snapshot: string) {
+    this.server?.in(boardChannel(boardId)).socketsJoin(snapshot);
+  }
+
+  clearMark(snapshot: string) {
+    this.server?.in(snapshot).socketsLeave(snapshot);
+  }
+
+  disconnectUnverified(snapshot: string) {
+    const sockets = this.server?.in(snapshot);
+    sockets?.emit("apeiro:error", "Не удалось проверить доступ к доске");
+    sockets?.disconnectSockets(false);
+  }
+
+  disconnectLocal(boardId: string) {
+    const sockets = this.server?.local.in(boardChannel(boardId));
+    sockets?.emit("apeiro:error", "Не удалось проверить доступ к доске");
+    sockets?.disconnectSockets(false);
   }
 
   disconnectAll(boardId: string, reason: string) {
@@ -373,6 +469,10 @@ export class BoardRoomsService {
     ) {
       await this.saveVersion(room, new Date(Date.now() - VERSION_INTERVAL_MS));
     }
+    await this.compactIfNeeded(room);
+  }
+
+  private async compactIfNeeded(room: BoardRoom) {
     if (room.journalLength >= COMPACT_AFTER) {
       await this.store.compactJournal(room.boardId);
       room.journalLength = 0;
@@ -380,6 +480,11 @@ export class BoardRoomsService {
   }
 
   private async writeUnsaved(room: BoardRoom) {
+    const publish = await this.persistBatch(room);
+    return publish?.();
+  }
+
+  private async persistBatch(room: BoardRoom, tx?: Prisma.TransactionClient) {
     const batch = room.unsaved.splice(0);
     if (batch.length === 0) {
       return undefined;
@@ -388,18 +493,20 @@ export class BoardRoomsService {
       batch.length === 1
         ? batch[0]!.update
         : Y.mergeUpdates(batch.map(({ update }) => update));
-    await this.store.appendUpdate(room.boardId, merged);
-    room.journalLength += 1;
+    await this.store.appendUpdate(room.boardId, merged, tx);
+    return () => {
+      room.journalLength += 1;
 
-    for (const { update, origin } of batch) {
-      const author = authorOf(origin);
-      if (author !== undefined) {
-        room.recordEdit(author);
+      for (const { update, origin } of batch) {
+        const author = authorOf(origin);
+        if (author !== undefined) {
+          room.recordEdit(author);
+        }
+        this.toChannelExceptSender(room, origin).emit("apeiro:update", update);
       }
-      this.toChannelExceptSender(room, origin).emit("apeiro:update", update);
-    }
-    this.forwardToInstances("board:update", room.boardId, merged);
-    return { restored: batch.some(({ origin }) => isRestore(origin)) };
+      this.forwardToInstances("board:update", room.boardId, merged);
+      return { restored: batch.some(({ origin }) => isRestore(origin)) };
+    };
   }
 
   private broadcastAwareness(

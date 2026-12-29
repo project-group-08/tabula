@@ -2,14 +2,13 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 
 import {
-  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
   UnsupportedMediaTypeException,
 } from "@nestjs/common";
-import { FILE_MIME_TYPES, canEditBoard } from "@tabula/contracts/common";
+import { FILE_MIME_TYPES } from "@tabula/contracts/common";
 import {
   type BoardFile,
   type FileMime,
@@ -44,11 +43,9 @@ export class FilesService {
     @Inject(BoardsService) private readonly boards: BoardsService,
   ) {}
 
-  async upload(
-    { user, board }: BoardAccess,
-    file: UploadedFile,
-  ): Promise<BoardFile> {
+  async upload(access: BoardAccess, file: UploadedFile): Promise<BoardFile> {
     try {
+      const { user, board } = access;
       const meta = await checkFile(file);
       const id = randomUUID();
       const path = `boards/${board.id}/${id}`;
@@ -66,12 +63,8 @@ export class FilesService {
       );
 
       const record = await this.boards
-        .getAccess(user, board.id)
-        .then(({ role }) => {
-          if (!canEditBoard(role)) {
-            throw new ForbiddenException("Недостаточно прав на доске");
-          }
-          return this.prisma.asset.update({
+        .withEditAccess(access, "effective", (tx) => {
+          return tx.asset.update({
             where: {
               id,
               board_id: board.id,

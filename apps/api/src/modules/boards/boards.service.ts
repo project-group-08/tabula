@@ -4,10 +4,12 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import {
   BOARD_LIST_PAGE_SIZE,
   BOARD_TITLE_MAX_LENGTH,
+  canEditBoard,
   type BoardRole,
   type UserSummary,
 } from "@tabula/contracts/common";
@@ -24,6 +26,8 @@ import type {
 import { toUserSummary } from "../../common/user-summary.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { SessionService } from "../auth/session.service.js";
+import type { SocketUserData } from "../auth/socket-auth.js";
 import { BoardAccessNotifier } from "./access/board-access.notifier.js";
 import { BoardAccessPolicy } from "./access/board-access.policy.js";
 import { BoardEventsService } from "./events/board-events.service.js";
@@ -50,6 +54,8 @@ export type BoardRecord = {
 type BoardWithTrashRecord = BoardRecord & { deleted_at: Date | null };
 
 export type BoardAccess = {
+  permanentRole: BoardRole | null;
+  sessionId?: string;
   user: UserSummary;
   board: BoardRecord;
   role: BoardRole;
@@ -63,21 +69,91 @@ export class BoardsService {
     @Inject(BoardEventsService) private readonly events: BoardEventsService,
     @Inject(BoardDocumentStore) private readonly store: BoardDocumentStore,
     @Inject(BoardAccessNotifier) private readonly notifier: BoardAccessNotifier,
+    @Inject(SessionService) private readonly sessions: SessionService,
   ) {}
 
-  async getAccess(user: UserSummary, boardId: string): Promise<BoardAccess> {
-    const board = await this.prisma.board.findFirst({
+  async getSocketAccess(data: SocketUserData, boardId: string) {
+    if (!(await this.sessions.activeUntil(BigInt(data.sessionId))))
+      throw boardNotFound();
+    return this.getAccess(data.user, boardId, data.sessionId);
+  }
+
+  async getAccess(
+    user: UserSummary,
+    boardId: string,
+    sessionId?: string,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<BoardAccess> {
+    const board = await tx.board.findFirst({
       where: { id: boardId, deleted_at: null },
       select: boardSelect,
     });
-    const role = board ? await this.policy.getRole(user.id, board) : null;
+    const access = board
+      ? await this.policy.resolve(user.id, board, sessionId, tx)
+      : null;
 
     // Без доступа отвечаем так же, как на несуществующую доску: id чужих досок не раскрываем.
-    if (!board || !role) {
+    if (!board || !access?.role) {
       throw boardNotFound();
     }
 
-    return { user, board, role };
+    return {
+      user,
+      board,
+      role: access.role,
+      permanentRole: access.permanentRole,
+      ...(sessionId ? { sessionId } : {}),
+    };
+  }
+
+  withEditAccess<T>(
+    access: BoardAccess,
+    source: "permanent" | "effective",
+    write: (tx: Prisma.TransactionClient) => Promise<T>,
+  ) {
+    return this.withBoardAccess(access, source, (tx, role) => {
+      if (!canEditBoard(role))
+        throw new ForbiddenException("Недостаточно прав на доске");
+      return write(tx);
+    });
+  }
+
+  withBoardAccess<T>(
+    { user, board, sessionId }: BoardAccess,
+    source: "permanent" | "effective",
+    write: (tx: Prisma.TransactionClient, role: BoardRole) => Promise<T>,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      if (!sessionId) throw new UnauthorizedException();
+      // Удаление пространства сначала блокирует его, затем файлы и доски.
+      // Удерживаем права и сессию до фиксации правки.
+      await tx.$queryRaw`SELECT id FROM workspaces WHERE id=${board.workspace_id}::uuid FOR SHARE`;
+      if (source === "permanent") {
+        // Запись в журнал обновляет updated_at: избегаем повышения блокировки при двух восстановлениях.
+        await tx.$queryRaw`SELECT id FROM boards WHERE id=${board.id}::uuid FOR NO KEY UPDATE`;
+      } else {
+        await tx.$queryRaw`SELECT id FROM boards WHERE id=${board.id}::uuid FOR SHARE`;
+      }
+      await tx.$queryRaw`SELECT user_id FROM workspace_members
+        WHERE workspace_id=${board.workspace_id}::uuid AND user_id=${user.id} FOR SHARE`;
+      await tx.$queryRaw`SELECT user_id FROM board_members
+        WHERE board_id=${board.id}::uuid AND user_id=${user.id} FOR SHARE`;
+      const [session] = await tx.$queryRaw<
+        { id: bigint }[]
+      >`SELECT id FROM sessions
+        WHERE id=${BigInt(sessionId)} AND user_id=${user.id} AND revoked_at IS NULL
+        AND refresh_expires_at > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
+      if (!session) throw new UnauthorizedException();
+      const current = await this.getAccess(
+        user,
+        board.id,
+        source === "permanent" ? undefined : sessionId,
+        tx,
+      );
+      if (current.board.workspace_id !== board.workspace_id)
+        throw boardNotFound();
+      return write(tx, current.role);
+    });
   }
 
   // Повтор с тем же id возвращает уже созданную доску: клиент мог не получить ответ.

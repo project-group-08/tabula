@@ -1,11 +1,17 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { canEditBoard } from "@tabula/contracts/common";
 import type {
   BoardVersion,
   BoardVersionPage,
 } from "@tabula/contracts/http/versions";
 
 import { toUserSummary } from "../../common/user-summary.js";
-import type { BoardAccess } from "../boards/boards.service.js";
+import { type BoardAccess, BoardsService } from "../boards/boards.service.js";
 import {
   BoardDocumentStore,
   type StoredVersionWithEditors,
@@ -19,12 +25,15 @@ export class VersionsService {
   constructor(
     @Inject(BoardDocumentStore) private readonly store: BoardDocumentStore,
     @Inject(BoardRoomsService) private readonly rooms: BoardRoomsService,
+    @Inject(BoardsService) private readonly boards: BoardsService,
   ) {}
 
   async list(
-    { board }: BoardAccess,
+    { board, permanentRole }: BoardAccess,
     cursor: string | undefined,
   ): Promise<BoardVersionPage> {
+    if (!permanentRole)
+      throw new ForbiddenException("Нет доступа к истории доски");
     const versions = await this.store.listVersions(
       board.id,
       cursor,
@@ -38,7 +47,9 @@ export class VersionsService {
     };
   }
 
-  async snapshot({ board }: BoardAccess, versionId: string) {
+  async snapshot({ board, permanentRole }: BoardAccess, versionId: string) {
+    if (!permanentRole)
+      throw new ForbiddenException("Нет доступа к истории доски");
     const version = await this.store.loadVersion(board.id, versionId);
     if (!version) {
       throw new NotFoundException("Версия не найдена");
@@ -46,8 +57,17 @@ export class VersionsService {
     return version.snapshot;
   }
 
-  restore({ board, user }: BoardAccess, versionId: string) {
-    return this.rooms.restoreVersion(board.id, versionId, user);
+  restore(access: BoardAccess, versionId: string) {
+    if (!access.permanentRole || !canEditBoard(access.permanentRole))
+      throw new ForbiddenException(
+        "Недостаточно прав для восстановления версии",
+      );
+    return this.rooms.restoreVersion(
+      access.board.id,
+      versionId,
+      access.user,
+      (write) => this.boards.withEditAccess(access, "permanent", write),
+    );
   }
 }
 

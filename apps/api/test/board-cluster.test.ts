@@ -1,6 +1,6 @@
 import { BOARD_EVENTS_NAMESPACE, presenceColor } from "@tabula/contracts/ws";
 import { Redis } from "ioredis";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Awareness,
   applyAwarenessUpdate,
@@ -9,7 +9,10 @@ import {
 import * as Y from "yjs";
 
 import { BoardAccessNotifier } from "../src/modules/boards/access/board-access.notifier.js";
+import { BoardAccessPolicy } from "../src/modules/boards/access/board-access.policy.js";
+import { BoardEventsService } from "../src/modules/boards/events/board-events.service.js";
 import { BoardRoom } from "../src/modules/boards/sync/board-room.js";
+import { BoardRoomsService } from "../src/modules/boards/sync/board-rooms.service.js";
 import {
   InMemoryBoardDocumentStore,
   boardId,
@@ -55,9 +58,24 @@ type App = Awaited<ReturnType<typeof setupBoardApp>>;
 let apps: App[] = [];
 
 describe.skipIf(!redisAvailable)("несколько инстансов API", () => {
+  const trackRooms = () => vi.spyOn(BoardRoom.prototype, "admit");
+  let admitted: ReturnType<typeof trackRooms>;
+  beforeEach(() => {
+    admitted = trackRooms();
+  });
   afterEach(async () => {
+    vi.useRealTimers();
     closeSockets();
-    await Promise.all(apps.map((app) => app.close()));
+    try {
+      // Последний выход ещё запрашивает соседние инстансы через Redis.
+      await vi.waitUntil(
+        () =>
+          admitted.mock.contexts.every((room) => (room as BoardRoom).closed),
+        { timeout: 3000 },
+      );
+    } finally {
+      await Promise.all(apps.map((app) => app.close()));
+    }
     apps = [];
     vi.unstubAllEnvs();
   });
@@ -70,6 +88,95 @@ describe.skipIf(!redisAvailable)("несколько инстансов API", ()
     ];
     return { first: apps[0]!, second: apps[1]!, store };
   }
+
+  it("после паузы доставляет восстановление с другого инстанса перед переподпиской", async () => {
+    const { first, second } = await startTwo();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const socket = await connectSocket(
+      second.origin,
+      guestCookie,
+      BOARD_EVENTS_NAMESPACE,
+    );
+    await socket.timeout(2000).emitWithAck("board:subscribe", { boardId });
+    const local = second.get(BoardEventsService);
+    local.markConnections(boardId, "check");
+    local.pauseDelivery(boardId, "check");
+    local.clearMark("check");
+    const message = {
+      boardId,
+      versionId: crypto.randomUUID(),
+      versionCreatedAt: new Date().toISOString(),
+      restoredBy: { id: ownerId, name: "Никита" },
+    };
+    const received = vi.fn<() => void>();
+    socket.on("board:version-restored", received);
+    const remote = first.get(BoardEventsService);
+    remote.versionRestored(message);
+    const barrier = next(socket, "access:changed");
+    await remote.notifyAccessChanged(boardId, guestId, "editor");
+    await barrier;
+    expect(received).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledWith(message));
+    expect(received).toHaveBeenCalledTimes(1);
+  });
+
+  it("перепроверяет доступ локально при потере резервных команд адаптера", async () => {
+    const { first, second } = await startTwo();
+    const { socket } = await joinBoard(second.origin, guestCookie);
+    const events = await connectSocket(
+      second.origin,
+      guestCookie,
+      BOARD_EVENTS_NAMESPACE,
+    );
+    await events.timeout(2000).emitWithAck("board:subscribe", { boardId });
+    vi.spyOn(second.get(BoardAccessPolicy), "resolve").mockResolvedValue({
+      role: null,
+      permanentRole: null,
+    });
+    const remote = first.get(BoardEventsService);
+    const documents = first.get(BoardRoomsService);
+    vi.spyOn(remote, "refreshAccess").mockRejectedValue(new Error("Redis"));
+    vi.spyOn(documents, "refreshAccess").mockRejectedValue(new Error("Redis"));
+    vi.spyOn(remote, "pauseDelivery").mockImplementation(() => {});
+    vi.spyOn(documents, "disconnectUnverified").mockImplementation(() => {});
+    const changed = vi.fn<() => void>();
+    events.on("access:changed", changed);
+    await expect(
+      first.get(BoardAccessNotifier).refresh("board", boardId),
+    ).rejects.toThrow("Не удалось обновить подключения");
+    await vi.waitFor(() => {
+      expect(socket.connected).toBe(false);
+      expect(changed).toHaveBeenCalledWith({ boardId, role: null });
+    });
+  });
+
+  it("доставляет восстановление без Redis Pub/Sub", async () => {
+    const reads = vi.spyOn(Redis.prototype, "xread");
+    const { first, second } = await startTwo();
+    const socket = await connectSocket(
+      second.origin,
+      guestCookie,
+      BOARD_EVENTS_NAMESPACE,
+    );
+    await socket.timeout(2000).emitWithAck("board:subscribe", { boardId });
+    const received = vi.fn<() => void>();
+    socket.on("board:version-restored", received);
+    vi.spyOn(Redis.prototype, "publish").mockResolvedValue(0);
+    const readers = reads.mock.contexts.filter((_, index) =>
+      reads.mock.calls[index]?.includes("tabula:board-control"),
+    );
+    expect(readers).toHaveLength(2);
+    (readers[1] as Redis).disconnect(true);
+    const message = {
+      boardId,
+      versionId: crypto.randomUUID(),
+      versionCreatedAt: new Date().toISOString(),
+      restoredBy: { id: ownerId, name: "Никита" },
+    };
+    first.get(BoardEventsService).versionRestored(message);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledWith(message));
+  });
 
   it("доносит правку до участника на другом инстансе и до нового участника там", async () => {
     const { first, second } = await startTwo();
@@ -114,6 +221,22 @@ describe.skipIf(!redisAvailable)("несколько инстансов API", ()
         },
       },
     });
+  });
+
+  it("при сбое пересчёта сообщает причину до отключения на другом инстансе", async () => {
+    const { first, second } = await startTwo();
+    const { socket } = await joinBoard(second.origin, guestCookie);
+    const reason = vi.fn<(message: string) => void>();
+    socket.on("apeiro:error", reason);
+    const closed = next(socket, "disconnect");
+    vi.spyOn(first.get(BoardRoomsService), "refreshAccess").mockRejectedValue(
+      new Error("Redis"),
+    );
+    await expect(
+      first.get(BoardAccessNotifier).refresh("board", boardId),
+    ).rejects.toThrow("Не удалось обновить подключения");
+    await expect(closed).resolves.toBe("io server disconnect");
+    expect(reason).toHaveBeenCalledWith("Не удалось проверить доступ к доске");
   });
 
   it("отключает участника на другом инстансе при отзыве доступа", async () => {

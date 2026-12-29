@@ -159,6 +159,35 @@ it("листает версии страницами", async () => {
   expect(second.nextCursor).toBeNull();
 });
 
+it.each(["роль", "сессия"])(
+  "отменяет восстановление, если за время ожидания отозвана %s",
+  async (reason) => {
+    const store = new InMemoryBoardDocumentStore();
+    await store.saveVersion(
+      boardId,
+      Y.encodeStateAsUpdate(documentWith("Было")),
+      [],
+    );
+    const db = mockDatabase(ownerId, "editor");
+    app = await setupBoardApp(db, store);
+    const { document, socket } = await joinBoard(app.origin);
+    const load = store.loadVersion.bind(store);
+    vi.spyOn(store, "loadVersion").mockImplementationOnce(async (...args) => {
+      const version = await load(...args);
+      if (reason === "роль") db.members.set(guestId, "viewer");
+      else db.revokedSessions.add(BigInt(guestId));
+      return version;
+    });
+    expect((await restore(store.versions[0]!.id, guestCookie)).status).toBe(
+      reason === "роль" ? 403 : 401,
+    );
+    expect(store.journal).toHaveLength(0);
+    expect(store.versions).toHaveLength(1);
+    expect(document.getMap("apeiro:elements").size).toBe(0);
+    expect(socket.connected).toBe(true);
+  },
+);
+
 it("восстанавливает версию обычной правкой у всех участников", async () => {
   const store = new InMemoryBoardDocumentStore();
   await store.saveVersion(
@@ -274,7 +303,8 @@ it("не применяет восстановление повторно, ес�
   const room = await app.get(BoardRoomsService).open(boardId);
   room.journalLength = 1_000;
 
-  expect((await restore(old.id)).status).toBe(503);
+  // Склейка журнала выполняется после COMMIT. Повторять восстановление уже опасно.
+  expect((await restore(old.id)).status).toBe(204);
 
   expect(store.journal).toHaveLength(2);
   expect(store.versions).toHaveLength(2);

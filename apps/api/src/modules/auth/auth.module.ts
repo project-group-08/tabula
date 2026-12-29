@@ -5,6 +5,7 @@ import { PrismaModule } from "../../prisma/prisma.module.js";
 import { AuthEmailQueue } from "./auth-email.queue.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
+import { SessionLinks } from "./session-links.js";
 import { SessionGuard } from "./session.guard.js";
 import { SessionService } from "./session.service.js";
 import { SocketAuthenticator } from "./socket-auth.js";
@@ -15,10 +16,17 @@ import { SocketAuthenticator } from "./socket-auth.js";
   providers: [
     AuthService,
     SessionService,
+    SessionLinks,
     AuthEmailQueue,
     SessionGuard,
     SocketAuthenticator,
   ],
-  exports: [SessionGuard, SessionService, SocketAuthenticator],
+  exports: [
+    SessionGuard,
+    SessionService,
+    SocketAuthenticator,
+    SessionLinks,
+    AuthEmailQueue,
+  ],
 })
 export class AuthModule {}

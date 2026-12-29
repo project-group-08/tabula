@@ -8,3 +8,8 @@ export const CurrentUser = createParamDecorator(
     return request.user;
   },
 );
+
+export const CurrentSessionId = createParamDecorator(
+  (_: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<SessionRequest>().sessionId,
+);

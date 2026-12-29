@@ -29,6 +29,8 @@ model User {
   resolved_comment_threads CommentThread[]      @relation("CommentThreadResolver")
   comment_messages         CommentMessage[]
   uploaded_assets          Asset[]
+  invitations              Invitation[]
+  share_links              ShareLink[]
 
   @@map("users")
 }
@@ -130,6 +132,8 @@ model Workspace {
   creator       User              @relation("WorkspaceCreator", fields: [created_by], references: [id])
   members       WorkspaceMember[]
   boards        Board[]
+  invitations   Invitation[]
+  share_link    ShareLink?
 
   @@map("workspaces")
 }
@@ -167,9 +171,53 @@ model Board {
   versions        BoardVersion[]
   comment_threads CommentThread[]
   assets          Asset[]
+  invitations     Invitation[]
+  share_link      ShareLink?
 
   @@index([workspace_id, deleted_at])
   @@map("boards")
+}
+
+model Invitation {
+  id           String    @id @default(uuid()) @db.Uuid
+  workspace_id String?   @db.Uuid
+  board_id     String?   @db.Uuid
+  email        String    @db.VarChar(320)
+  role         RoleCode
+  token_hash   Bytes     @unique @db.ByteA
+  created_by   Int
+  created_at   DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  expires_at   DateTime  @db.Timestamp(6)
+  accepted_at  DateTime? @db.Timestamp(6)
+  revoked_at   DateTime? @db.Timestamp(6)
+  last_sent_at DateTime  @db.Timestamp(6)
+
+  creator   User       @relation(fields: [created_by], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  board     Board?     @relation(fields: [board_id], references: [id], onDelete: Cascade)
+
+  // Частичные уникальные индексы открытых приглашений заданы в SQL.
+  @@index([workspace_id, expires_at])
+  @@index([board_id, expires_at])
+  @@index([created_by])
+  @@map("invitations")
+}
+
+model ShareLink {
+  id           String   @id @default(uuid()) @db.Uuid
+  workspace_id String?  @unique @db.Uuid
+  board_id     String?  @unique @db.Uuid
+  role         RoleCode
+  token        Bytes    @db.ByteA
+  created_by   Int
+  created_at   DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(6)
+  updated_at   DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @updatedAt @db.Timestamp(6)
+
+  creator   User       @relation(fields: [created_by], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  board     Board?     @relation(fields: [board_id], references: [id], onDelete: Cascade)
+
+  @@map("share_links")
 }
 
 model BoardMember {
